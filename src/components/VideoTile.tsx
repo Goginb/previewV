@@ -13,6 +13,8 @@ import type { VideoItem } from '../types'
 import { computeAttachedItemIds } from '../utils/backdrops'
 import { localPathToMediaUrl } from '../utils/projectSerializer'
 import { beginVideoHoverAudio, endVideoHoverAudio } from '../utils/videoHoverAudio'
+import { useVideoFrameInfo } from '../hooks/useVideoFrameInfo'
+import { frameAtTime, timeForFrame } from '../utils/videoFrames'
 
 interface VideoTileProps {
   tile: VideoItem
@@ -105,6 +107,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
   const [paused, setPaused] = useState(true)
   const [activeSrcUrl, setActiveSrcUrl] = useState(tile.srcUrl)
   const activeSrcUrlRef = useRef(tile.srcUrl)
+  const frameInfo = useVideoFrameInfo(activeSrcUrl, mediaActive)
   const failedSrcUrlsRef = useRef<Set<string>>(new Set())
 
   const updateItem = useCanvasStore((s) => s.updateItem)
@@ -223,6 +226,8 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     const v = videoRef.current
     // Only guard: while user drags custom timeline (native range had seeking/React fights)
     if (!v || scrubRef.current) return
+    // Keep the cached frame position while the source budget unloads this player.
+    if (!v.hasAttribute('src')) { setPaused(true); return }
 
     const rawD = v.duration
     const dForState =
@@ -254,8 +259,15 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
   useEffect(() => {
     const v = videoRef.current
     if (!v) return
-    const onPlay = () => setPaused(false)
-    const onPause = () => setPaused(true)
+    const onPlay = () => {
+      v.loop = true
+      setPaused(false)
+    }
+    const onPause = () => {
+      // Chromium can wrap a paused seek at the final frame when loop is enabled.
+      v.loop = false
+      setPaused(true)
+    }
     const onTime = () => syncFromVideo()
     const onMeta = () => syncFromVideo()
     v.addEventListener('play', onPlay)
@@ -330,6 +342,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     const requestNext = () => {
       if (disposed || !v.requestVideoFrameCallback) return
       callbackHandle = v.requestVideoFrameCallback((_, metadata) => {
+        if (!scrubRef.current && !v.paused && !v.seeking) setCurrentTime(metadata.mediaTime)
         const prev = lastFrameSampleRef.current
         if (prev && metadata.presentedFrames > prev.presentedFrames) {
           const frameCount = metadata.presentedFrames - prev.presentedFrames
@@ -527,6 +540,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     if (!v || scrubRef.current) return
     scrubRef.current = true
     wasPlayingBeforeScrubRef.current = !v.paused
+    v.loop = false
     v.pause()
     setVideoUserPausedByUser(tile.id, true)
   }, [tile.id])
@@ -557,10 +571,10 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     const pct = Math.min(1, Math.max(0, (clientX - rect.left) / tw))
     const dur = getVideoDuration(v, durationRef.current)
     if (dur <= 0) return
-    const t = pct * dur
+    const t = frameInfo ? timeForFrame(1 + Math.round(pct * (frameInfo.frameCount - 1)), frameInfo) : pct * dur
     v.currentTime = t
     setCurrentTime(t)
-  }, [])
+  }, [frameInfo])
 
   const onTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -611,7 +625,16 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
   const stepFrame = useCallback((direction: -1 | 1) => {
     const v = videoRef.current
     if (!v || !v.paused) return
+    v.loop = false
 
+    if (frameInfo) {
+      const targetFrame = Math.max(1, Math.min(frameInfo.frameCount, frameAtTime(v.currentTime, frameInfo) + direction))
+      const targetTime = timeForFrame(targetFrame, frameInfo)
+      v.currentTime = targetTime
+      setCurrentTime(targetTime)
+      scheduleSyncAfterSeek()
+      return
+    }
     const frameDuration = Math.min(
       MAX_FRAME_DURATION,
       Math.max(MIN_FRAME_DURATION, frameDurationRef.current || DEFAULT_FRAME_DURATION),
@@ -630,9 +653,13 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     v.currentTime = target
     setCurrentTime(target)
     scheduleSyncAfterSeek()
-  }, [scheduleSyncAfterSeek])
+  }, [frameInfo, scheduleSyncAfterSeek])
 
-  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0
+  const currentFrame = frameInfo ? frameAtTime(currentTime, frameInfo) : null
+  const progressPct = frameInfo
+    ? (frameInfo.frameCount > 1 ? ((currentFrame! - 1) / (frameInfo.frameCount - 1)) * 100 : 0)
+    : (duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0)
+  const frameLabelInset = String(currentFrame ?? '—').length / 2 + 0.25
   const uiColor = tile.uiColor ?? DEFAULT_VIDEO_UI_COLOR
   const uiColorSoft = mixTowardWhite(uiColor, 0.18)
   const showNavigationPreview = !!isFarZoomMode
@@ -973,40 +1000,51 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
             {'>'}
           </button>
 
-          <div
-            ref={trackRef}
-            className="flex-1 min-w-0 h-2.5 rounded-full relative cursor-pointer touch-none select-none"
-            style={{
-              background: hexToRgba(uiColor, 0.18),
-              boxShadow: `inset 0 0 0 1px ${hexToRgba(uiColor, 0.24)}`,
-            }}
-            onPointerDown={onTrackPointerDown}
-            role="slider"
-            aria-valuemin={0}
-            aria-valuemax={Math.max(0, duration)}
-            aria-valuenow={currentTime}
-            aria-label="Timeline"
-          >
+          <div className="flex-1 min-w-0 relative h-full text-[10px] leading-[10px] tabular-nums select-none" style={{ color: hexToRgba(uiColorSoft, 0.9) }}>
+            <span className="absolute left-0 top-0.5" data-first-frame title="Первый кадр">1</span>
+            <span className="absolute right-0 top-0.5" data-last-frame title="Последний кадр">{frameInfo?.frameCount ?? '—'}</span>
             <div
-              className="absolute left-0 top-0 h-full rounded-full pointer-events-none"
+              ref={trackRef}
+              className="absolute left-0 right-0 top-[12px] h-2 rounded-full cursor-pointer touch-none select-none"
               style={{
-                width: `${progressPct}%`,
-                background: uiColor,
+                background: hexToRgba(uiColor, 0.18),
+                boxShadow: `inset 0 0 0 1px ${hexToRgba(uiColor, 0.24)}`,
               }}
-            />
-            <div
-              className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full shadow pointer-events-none"
-              style={{
-                left: `${progressPct}%`,
-                background: uiColorSoft,
-                boxShadow: `0 0 0 1px ${hexToRgba(uiColor, 0.24)}, 0 0 12px ${hexToRgba(uiColor, 0.28)}`,
-              }}
-            />
-          </div>
+              onPointerDown={onTrackPointerDown}
+              role="slider"
+              aria-valuemin={1}
+              aria-valuemax={frameInfo?.frameCount ?? 1}
+              aria-valuenow={currentFrame ?? 1}
+              aria-valuetext={currentFrame ? 'Кадр ' + currentFrame : 'Загрузка кадров'}
+              title={formatTime(currentTime) + ' / ' + formatTime(duration)}
+              aria-label="Timeline"
+            >
+              <div
+                className="absolute left-0 top-0 h-full rounded-full pointer-events-none"
+                style={{
+                  width: `${progressPct}%`,
+                  background: uiColor,
+                }}
+              />
+              <div
+                className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full shadow pointer-events-none"
+                style={{
+                  left: `${progressPct}%`,
+                  background: uiColorSoft,
+                  boxShadow: `0 0 0 1px ${hexToRgba(uiColor, 0.24)}, 0 0 12px ${hexToRgba(uiColor, 0.28)}`,
+                }}
+              />
+            </div>
 
-          <span className="shrink-0 text-[10px] tabular-nums w-[56px] text-right select-none" style={{ color: hexToRgba(uiColorSoft, 0.9) }}>
-            {formatTime(currentTime)} / {formatTime(duration)}
-          </span>
+            <span
+              className="absolute top-[22px] -translate-x-1/2 pointer-events-none"
+              data-current-frame
+              title="Текущий кадр"
+              style={{ left: 'clamp(' + frameLabelInset + 'ch, ' + progressPct + '%, calc(100% - ' + frameLabelInset + 'ch))' }}
+            >
+              {currentFrame ?? '—'}
+            </span>
+          </div>
         </div>
       </div>
     </Rnd>

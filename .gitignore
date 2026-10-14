@@ -12,3 +12,5 @@ release/
 electron.vite.config.*.mjs
 .DS_Store
 Thumbs.db
+
+.tmp-prm-frames-test/

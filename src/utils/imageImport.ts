@@ -1,18 +1,8 @@
 import type { ImageStorage } from '../types'
 import { imageTileViewSize } from './tileSizing'
 
-export const RASTER_IMPORT_EXT = new Set([
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.webp',
-  '.gif',
-  '.bmp',
-  '.tif',
-  '.tiff',
-  '.dpx',
-  '.exr',
-])
+import { RASTER_IMPORT_EXT } from './rasterFileExtensions'
+export { RASTER_IMPORT_EXT } from './rasterFileExtensions'
 
 function extOf(name: string): string {
   const i = name.lastIndexOf('.')

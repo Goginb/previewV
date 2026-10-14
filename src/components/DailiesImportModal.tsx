@@ -19,7 +19,7 @@ export const DailiesImportModal: React.FC = () => {
   } = useUiStore()
 
   const [isScanning, setIsScanning] = useState(false)
-  const [importLastVersionOnly, setImportLastVersionOnly] = useState(false)
+  const [importLastVersionOnly, setImportLastVersionOnly] = useState(true)
   
   const [availableYears, setAvailableYears] = useState<string[]>([])
   const [availableProjects, setAvailableProjects] = useState<string[]>([])
@@ -282,7 +282,7 @@ export const DailiesImportModal: React.FC = () => {
             </div>
           ))}
           <p className="text-[11px] text-themeText-400 mt-2 leading-tight">
-            Скрипт зайдёт в папку каждой сцены и отфильтрует файлы по этим совпадениям (от 1 до 5). По умолчанию импортируются все версии из самого высокого найденного приоритета.
+            Скрипт зайдёт в папку каждой сцены и отфильтрует файлы по этим совпадениям (от 1 до 5). По умолчанию импортируется последняя версия из самого высокого найденного приоритета. Снимите флажок ниже, чтобы импортировать все версии.
           </p>
           <label className="mt-2 inline-flex items-center gap-2 text-xs text-themeText-200 select-none">
             <input

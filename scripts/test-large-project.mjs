@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const testDir = path.join(repo, '.tmp-large-project-test')
 fs.mkdirSync(testDir, { recursive: true })
-app.setPath('userData', path.join(testDir, 'user-data'))
+app.setPath('userData', path.join(testDir, 'user-data-' + Date.now()))
 const projectPath = process.argv.find((arg) => arg.endsWith('.previewv'))
 if (!projectPath) throw new Error('Pass a .previewv project path')
 const originalHash = (await import('node:crypto')).createHash('sha256').update(fs.readFileSync(projectPath)).digest('hex')
@@ -78,10 +78,21 @@ app.whenReady().then(async () => {
       window.__maxVideoSources = 0;
       window.__budgetSampleTimer = setInterval(() => { window.__maxVideoSources = Math.max(window.__maxVideoSources, document.querySelectorAll('video[src]').length) }, 20);
     })()`)
+    if (await evaluate('window.__budgetVideo().paused')) {
+      await evaluate("window.__budgetVideo().closest('[data-item-id]').querySelector('button[aria-label=Play]').click()")
+      await until('!window.__budgetVideo().paused', 'play before manual pause')
+    }
+    await evaluate("window.__budgetVideo().closest('[data-item-id]').querySelector('button[aria-label=Pause]').click()")
+    await until('window.__budgetVideo().paused', 'manually paused frame')
+    await evaluate('window.__budgetVideo().currentTime = window.__budgetSeekTime')
     await until('!window.__budgetVideo().seeking && window.__budgetVideo().currentTime > 0', 'seeked frame')
+    await evaluate("window.__budgetFrameLabel = () => window.__budgetVideo().closest('[data-item-id]').querySelector('[data-current-frame]').textContent; true")
+    await until('Number(window.__budgetFrameLabel()) > 1', 'current frame label')
+    await evaluate('window.__budgetSavedFrameLabel = window.__budgetFrameLabel()')
     for (let i = 0; i < 4; i++) await pan(-500)
     await until('!window.__budgetVideo().hasAttribute("src")', 'off-screen source released')
     if (!await evaluate('window.__budgetVideo().poster.startsWith("data:image/jpeg")')) throw new Error('Last frame preview missing')
+    if (!await evaluate('window.__budgetFrameLabel() === window.__budgetSavedFrameLabel')) throw new Error('Frame number lost while source was unloaded')
     await until('[...document.querySelectorAll("video[src]")].some(v => v.readyState >= 2)', 'new area frames loaded')
     for (let i = 0; i < 4; i++) await pan(500)
     await until('window.__budgetVideo().hasAttribute("src") && window.__budgetVideo().readyState >= 2 && !window.__budgetVideo().seeking', 'returned frame loaded')

@@ -1,5 +1,6 @@
 import type { ImageStorage } from './types'
 import type { DeserializedProject } from './types/project'
+import type { VideoFrameInfo } from './utils/videoFrames'
 
 /** Window-level helpers from main (always-on-top, etc.). */
 export interface ElectronWindowAPI {
@@ -50,6 +51,7 @@ export interface ElectronProjectAPI {
     paths: string[]
     projectPath?: string | null
   }) => Promise<Array<{ path: string; resolved: ResolvedVideoImport }>>
+  getVideoFrameInfo: (path: string) => Promise<VideoFrameInfo | null>
   inspectVideoSources: (payload: {
     paths: string[]
     projectPath?: string | null
@@ -75,6 +77,7 @@ export interface ElectronProjectAPI {
     project: string
     scene: string
     priorities: string[]
+    lastVersionOnly?: boolean
   }) => Promise<string[]>
   getPrmYears: () => Promise<string[]>
   getPrmProjects: (year: string) => Promise<string[]>

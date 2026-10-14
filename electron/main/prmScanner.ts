@@ -1,10 +1,13 @@
 import { promises as fs } from 'fs'
 import path from 'path'
+import { selectLatestPrmVersions } from '../../src/utils/prmVersions'
+import { isMediaFilePath } from '../../src/utils/mediaFileExtensions'
 
 export interface ScanPrmOpts {
   year: string
   project: string
   scene: string
+  lastVersionOnly?: boolean
 }
 
 // Helpers for UI Dropdowns
@@ -36,6 +39,10 @@ export async function getPrmScenes(year: string, project: string): Promise<strin
 
 export async function scanPrmFolder(opts: ScanPrmOpts): Promise<string[]> {
   const rootDir = `Z:\\_Projects\\${opts.year}\\${opts.project}\\episodes\\${opts.scene}\\_prm`
+  return scanPrmDirectory(rootDir, opts.lastVersionOnly ?? false)
+}
+
+export async function scanPrmDirectory(rootDir: string, lastVersionOnly = false): Promise<string[]> {
   const resultPaths: string[] = []
 
   try {
@@ -43,7 +50,7 @@ export async function scanPrmFolder(opts: ScanPrmOpts): Promise<string[]> {
 
     // Collect files directly in _prm folder
     for (const entry of entries) {
-      if (entry.isFile()) {
+      if (entry.isFile() && isMediaFilePath(entry.name)) {
         resultPaths.push(path.join(rootDir, entry.name))
       }
     }
@@ -55,7 +62,7 @@ export async function scanPrmFolder(opts: ScanPrmOpts): Promise<string[]> {
       try {
         const files = await fs.readdir(shotPath, { withFileTypes: true })
         for (const f of files) {
-          if (f.isFile()) {
+          if (f.isFile() && isMediaFilePath(f.name)) {
             resultPaths.push(path.join(shotPath, f.name))
           }
         }
@@ -75,5 +82,5 @@ export async function scanPrmFolder(opts: ScanPrmOpts): Promise<string[]> {
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
   resultPaths.sort((a, b) => collator.compare(a, b))
 
-  return resultPaths
+  return lastVersionOnly ? selectLatestPrmVersions(resultPaths) : resultPaths
 }

@@ -18,7 +18,7 @@ export const MAX_SCALE = 4
 const MAX_HISTORY = 200
 const ROW_GAP = 16
 const LAYOUT_ROW_CAP = 20
-const NAME_SORT_ROW_CAP = 10
+const NAME_SORT_ROW_CAP = 8
 const LAYOUT_SECTION_GAP = 48
 const fileNameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 

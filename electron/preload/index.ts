@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('resolve-video-source', { path, ...(options ?? {}) }),
     generateVideoProxies: (payload: { paths: string[]; projectPath?: string | null }) =>
       ipcRenderer.invoke('generate-video-proxies', payload),
+    getVideoFrameInfo: (path: string) => ipcRenderer.invoke('video:get-frame-info', path),
     inspectVideoSources: (payload: { paths: string[]; projectPath?: string | null }) =>
       ipcRenderer.invoke('inspect-video-sources', payload),
     confirmGenerateProxies: (payload: { count: number; unsavedProject: boolean }) =>
@@ -54,7 +55,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getDailiesYears: () => ipcRenderer.invoke('dailies:get-years'),
     getDailiesProjects: (year: string) => ipcRenderer.invoke('dailies:get-projects', { year }),
     getDailiesScenes: (year: string, project: string) => ipcRenderer.invoke('dailies:get-scenes', { year, project }),
-    scanPrm: (payload: { year: string; project: string; scene: string; priorities: string[] }) =>
+    scanPrm: (payload: { year: string; project: string; scene: string; priorities: string[]; lastVersionOnly?: boolean }) =>
       ipcRenderer.invoke('scan-prm', payload),
     getPrmYears: () => ipcRenderer.invoke('prm:get-years'),
     getPrmProjects: (year: string) => ipcRenderer.invoke('prm:get-projects', { year }),

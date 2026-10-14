@@ -17,6 +17,7 @@ export const PrmImportModal: React.FC = () => {
   } = useUiStore()
 
   const [isScanning, setIsScanning] = useState(false)
+  const [importLastVersionOnly, setImportLastVersionOnly] = useState(true)
   
   const [availableYears, setAvailableYears] = useState<string[]>([])
   const [availableProjects, setAvailableProjects] = useState<string[]>([])
@@ -68,6 +69,7 @@ export const PrmImportModal: React.FC = () => {
         project: prmProject,
         scene: prmScene,
         priorities: [],
+        lastVersionOnly: importLastVersionOnly,
       })
 
       if (paths.length === 0) {
@@ -256,9 +258,20 @@ export const PrmImportModal: React.FC = () => {
           </div>
         </section>
 
-        <p className="text-[11px] text-themeText-400 leading-tight mb-4">
-          Будут импортированы все файлы из всех подпапок.
-        </p>
+        <section className="mb-4 space-y-2">
+          <label className="inline-flex items-center gap-2 text-xs text-themeText-200 select-none">
+            <input
+              type="checkbox"
+              checked={importLastVersionOnly}
+              onChange={(e) => setImportLastVersionOnly(e.target.checked)}
+              className="h-4 w-4 rounded border-[var(--menu-border)] bg-[var(--app-bg)] accent-teal-500"
+            />
+            Только последние версии ПРМ
+          </label>
+          <p className="text-[11px] text-themeText-400 leading-tight">
+            Когда включено, импортируется последняя версия каждого ролика. Снимите флажок, чтобы импортировать все версии.
+          </p>
+        </section>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-[var(--theme-divider)]">
           <button

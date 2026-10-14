@@ -18,6 +18,7 @@ import { promises as fs } from 'fs'
 import { Readable } from 'stream'
 
 import { imageTileViewSize } from '../../src/utils/tileSizing'
+import { createVideoFrameProbe } from './videoFrameProbe'
 import { isSupportedNoteUrl } from '../../src/utils/noteLinks'
 import {
   deserializeProject,
@@ -560,6 +561,40 @@ async function getFfmpegPath(): Promise<string> {
   _cachedFfmpegPath = ff
   return ff
 }
+
+let ffprobePathPromise: Promise<string> | null = null
+async function canExecuteFfprobe(binary: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const child = spawn(binary, ['-version'], { ...SPAWN_OPTS, stdio: 'ignore' })
+    const timer = setTimeout(() => { child.kill(); resolve(false) }, 6000)
+    child.on('error', () => { clearTimeout(timer); resolve(false) })
+    child.on('close', code => { clearTimeout(timer); resolve(code === 0) })
+  })
+}
+function getFfprobePath(): Promise<string> {
+  if (ffprobePathPromise) return ffprobePathPromise
+  ffprobePathPromise = (async () => {
+    const name = process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe'
+    const candidates = [
+      join(process.resourcesPath, 'ffprobe', name),
+      join(__dirname, '..', '..', 'node_modules', 'ffprobe-static', 'bin', process.platform, process.arch, name),
+    ]
+    for (const candidate of candidates) {
+      try {
+        await fs.access(candidate)
+        if (await canExecuteFfprobe(candidate)) return candidate
+        await ensureFfmpegRuntimeCacheDir()
+        const runtime = join(getFfmpegRuntimeCacheDir(), name)
+        await fs.copyFile(candidate, runtime)
+        if (process.platform !== 'win32') await fs.chmod(runtime, 0o755)
+        if (await canExecuteFfprobe(runtime)) return runtime
+      } catch { /* Try the next local binary. */ }
+    }
+    throw new Error('Bundled FFprobe is unavailable')
+  })().catch(error => { ffprobePathPromise = null; throw error })
+  return ffprobePathPromise
+}
+const getVideoFrameInfo = createVideoFrameProbe(getFfprobePath)
 
 async function renderViaFfmpegPreview(filePath: string, outputPath: string): Promise<{ width: number; height: number }> {
   const ff = await getFfmpegPath()
@@ -2108,6 +2143,10 @@ app.whenReady().then(() => {
   ipcMain.handle('dailies:get-years', async () => getDailiesYears())
   ipcMain.handle('dailies:get-projects', async (_e, { year }) => getDailiesProjects(year))
   ipcMain.handle('dailies:get-scenes', async (_e, { year, project }) => getDailiesScenes(year, project))
+
+  ipcMain.handle('video:get-frame-info', async (_event, filePath: unknown) => {
+    return typeof filePath === 'string' ? getVideoFrameInfo(filePath) : null
+  })
 
   ipcMain.handle('scan-prm', async (_e, payload: any) => {
     return await scanPrmFolder(payload)

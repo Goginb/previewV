@@ -1,4 +1,4 @@
-import { RASTER_IMPORT_EXT } from './imageImport'
+import { RASTER_IMPORT_EXT } from './rasterFileExtensions'
 
 const VIDEO_EXT = new Set([
   '.mp4',
