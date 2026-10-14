@@ -31,6 +31,7 @@ import type { CanvasItem, ImageItem } from '../../src/types'
 import type { DeserializedProject, ProjectFile } from '../../src/types/project'
 import { scanDailiesFolder, getDailiesYears, getDailiesProjects, getDailiesScenes } from './dailiesScanner'
 import { scanPrmFolder, getPrmYears, getPrmProjects, getPrmScenes } from './prmScanner'
+import { importPrmBriefs } from './cerebroPrmBriefs'
 
 const PROJECT_EXT = '.previewv'
 
@@ -2151,6 +2152,19 @@ app.whenReady().then(() => {
   ipcMain.handle('scan-prm', async (_e, payload: any) => {
     return await scanPrmFolder(payload)
   })
+
+  ipcMain.handle('prm:confirm-brief-import', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return 'cancel'
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', title: 'Импорт ПРМ',
+      message: 'Загрузить ТЗ из Cerebro для этих ПРМ?',
+      detail: 'ТЗ будет видно при наведении на плитку с зажатым Shift и сохранится в проекте. Для загрузки откройте Cerebro и войдите в аккаунт. Импорт с ТЗ займёт немного больше времени.',
+      buttons: ['Загрузить ТЗ', 'Только ПРМ', 'Отмена'], defaultId: 1, cancelId: 2,
+    })
+    return (['include', 'skip', 'cancel'] as const)[response] ?? 'cancel'
+  })
+  ipcMain.handle('prm:import-briefs', async (_event, payload) => importPrmBriefs(payload))
 
   ipcMain.handle('prm:get-years', async () => getPrmYears())
   ipcMain.handle('prm:get-projects', async (_e, { year }) => getPrmProjects(year))

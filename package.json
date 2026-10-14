@@ -1,6 +1,6 @@
 {
   "name": "previewv",
-  "version": "0.2.72",
+  "version": "0.2.73",
   "description": "Infinite canvas video reference board",
   "type": "module",
   "main": "out/main/index.js",
@@ -10,7 +10,7 @@
     "ensure:ffmpeg": "node scripts/ensure-ffmpeg-static.mjs",
     "sync:version-marker": "node scripts/write-version-marker.mjs",
     "repair:project-videos": "node scripts/repair-previewv-video-paths.mjs",
-    "test": "node -e \"try{require('fs').rmSync('.tmp-tests',{recursive:true,force:true})}catch(e){}\" && tsc -p tsconfig.tests.json && node -e \"require('fs').writeFileSync('.tmp-tests/package.json', '{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test .tmp-tests/tests/projectSerializer.test.js .tmp-tests/tests/canvasStore.test.js .tmp-tests/tests/videoHoverAudio.test.js .tmp-tests/tests/keyboardPan.test.js .tmp-tests/tests/clampedMenuPosition.test.js .tmp-tests/tests/videoColor.test.js .tmp-tests/tests/videoSearch.test.js .tmp-tests/tests/noteLinks.test.js .tmp-tests/tests/videoSourceBudget.test.js .tmp-tests/tests/prmVersions.test.js .tmp-tests/tests/videoFrames.test.js",
+    "test": "node -e \"try{require('fs').rmSync('.tmp-tests',{recursive:true,force:true})}catch(e){}\" && tsc -p tsconfig.tests.json && node -e \"require('fs').writeFileSync('.tmp-tests/package.json', '{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test .tmp-tests/tests/projectSerializer.test.js .tmp-tests/tests/canvasStore.test.js .tmp-tests/tests/videoHoverAudio.test.js .tmp-tests/tests/keyboardPan.test.js .tmp-tests/tests/clampedMenuPosition.test.js .tmp-tests/tests/videoColor.test.js .tmp-tests/tests/videoSearch.test.js .tmp-tests/tests/noteLinks.test.js .tmp-tests/tests/videoSourceBudget.test.js .tmp-tests/tests/prmVersions.test.js .tmp-tests/tests/videoFrames.test.js .tmp-tests/tests/cerebroBrief.test.js",
     "clean": "node -e \"try{require('fs').rmSync('out',{recursive:true,force:true})}catch(e){}\"",
     "preview": "electron-vite preview",
     "test:note-links": "electron scripts/test-note-links.mjs",
@@ -21,9 +21,11 @@
     "build:win:all": "npm run ensure:ffmpeg && npm run build && electron-builder --win nsis --win portable --win zip && npm run sync:version-marker",
     "build:mac": "npm run ensure:ffmpeg && npm run build && electron-builder --mac dmg zip && npm run sync:version-marker",
     "build:dist": "npm run build:win:all",
-    "test:prm-frames": "electron scripts/test-prm-and-frames.mjs"
+    "test:prm-frames": "electron scripts/test-prm-and-frames.mjs",
+    "test:prm-briefs": "electron scripts/test-prm-briefs.mjs"
   },
   "devDependencies": {
+    "@types/html-to-text": "9.0.4",
     "@types/node": "^20.11.0",
     "@types/react": "^18.2.55",
     "@types/react-dom": "^18.2.19",
@@ -40,6 +42,7 @@
   },
   "dependencies": {
     "ffmpeg-static": "^5.3.0",
+    "html-to-text": "9.0.5",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-rnd": "^10.4.1",

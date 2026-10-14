@@ -1,3 +1,5 @@
+import type { CerebroBrief } from '../utils/cerebroBrief'
+
 interface BaseItem {
   id: string
   x: number
@@ -13,6 +15,8 @@ export type ImageStorage = 'linked' | 'asset' | 'legacy-inline'
 
 export interface VideoItem extends BaseItem {
   type: 'video'
+  /** Optional Cerebro definition captured during PRM import. */
+  cerebroBrief?: CerebroBrief
   /** Mirror media content without changing the source file. */
   flipX?: boolean
   flipY?: boolean
@@ -50,6 +54,8 @@ export interface NoteItem extends BaseItem {
 
 export interface ImageItem extends BaseItem {
   type: 'image'
+  /** Optional Cerebro definition captured during PRM import. */
+  cerebroBrief?: CerebroBrief
   /** Mirror media content without changing the source file. */
   flipX?: boolean
   flipY?: boolean

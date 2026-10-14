@@ -4,6 +4,7 @@ import { useCanvasStore } from '../store/canvasStore'
 import { defaultVideoTileSizeForNew } from '../utils/tileSizing'
 import { shouldGenerateProxiesForImport } from '../utils/proresImportPrompt'
 import type { CanvasItem } from '../types'
+import type { CerebroBrief } from '../utils/cerebroBrief'
 
 export const PrmImportModal: React.FC = () => {
   const {
@@ -17,6 +18,7 @@ export const PrmImportModal: React.FC = () => {
   } = useUiStore()
 
   const [isScanning, setIsScanning] = useState(false)
+  const [loadingLabel, setLoadingLabel] = useState('Поиск…')
   const [importLastVersionOnly, setImportLastVersionOnly] = useState(true)
   
   const [availableYears, setAvailableYears] = useState<string[]>([])
@@ -61,6 +63,7 @@ export const PrmImportModal: React.FC = () => {
   const handleImport = async () => {
     try {
       setIsScanning(true)
+      setLoadingLabel('Поиск…')
       const api = window.electronAPI?.projectAPI
       if (!api) return
 
@@ -78,6 +81,19 @@ export const PrmImportModal: React.FC = () => {
         return
       }
 
+      const choice = await api.confirmPrmBriefImport({ count: paths.length })
+      if (choice === 'cancel') return
+      let briefs: Record<string, CerebroBrief> = {}
+      if (choice === 'include') {
+        setLoadingLabel('Загрузка ТЗ…')
+        const result = await api.importPrmBriefs({
+          project: prmProject, scene: prmScene,
+          fileNames: paths.map(p => p.split(/[/\\]/).pop() || ''),
+        })
+        briefs = result.briefs
+        if (result.warning) alert(result.warning)
+      }
+      setLoadingLabel('Импорт…')
       const state = useCanvasStore.getState()
       const { viewport } = state
       const videoPaths = paths.filter((p) => /\.(mp4|webm|mov|mkv|avi|m4v|ogv)$/i.test(p))
@@ -123,6 +139,7 @@ export const PrmImportModal: React.FC = () => {
             id: `tile-${Date.now()}-${i}`,
             srcUrl: resolved.srcUrl,
             fileName,
+            ...(briefs[fileName] ? { cerebroBrief: briefs[fileName] } : {}),
             sourceFilePath: resolved.sourceFilePath,
             ...(resolved.proxyFilePath ? { proxyFilePath: resolved.proxyFilePath } : {}),
             ...(resolved.proxyForSourcePath ? { proxyForSourcePath: resolved.proxyForSourcePath } : {}),
@@ -141,6 +158,7 @@ export const PrmImportModal: React.FC = () => {
               storage: resolved.storage,
               sourceVideoId: '',
               fileName,
+              ...(briefs[fileName] ? { cerebroBrief: briefs[fileName] } : {}),
               sourceFilePath: resolved.sourceFilePath,
               projectAssetPath: resolved.projectAssetPath,
               naturalWidth: resolved.naturalWidth,
@@ -183,6 +201,7 @@ export const PrmImportModal: React.FC = () => {
           <button
             type="button"
             className="rounded px-2 py-1 text-sm text-themeText-200 hover:bg-themeBg-hover"
+            disabled={isScanning}
             onClick={() => setPrmModalOpen(false)}
           >
             Close
@@ -196,6 +215,7 @@ export const PrmImportModal: React.FC = () => {
               Год (Year)
               {availableYears.length > 0 ? (
                 <select
+                  disabled={isScanning}
                   value={prmYear}
                   onChange={(e) => setPrmYear(e.target.value)}
                   className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
@@ -205,6 +225,7 @@ export const PrmImportModal: React.FC = () => {
                 </select>
               ) : (
                 <input
+                  disabled={isScanning}
                   type="text"
                   value={prmYear}
                   onChange={(e) => setPrmYear(e.target.value)}
@@ -216,6 +237,7 @@ export const PrmImportModal: React.FC = () => {
               Проект (Project)
               {availableProjects.length > 0 ? (
                 <select
+                  disabled={isScanning}
                   value={prmProject}
                   onChange={(e) => setPrmProject(e.target.value)}
                   className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
@@ -225,6 +247,7 @@ export const PrmImportModal: React.FC = () => {
                 </select>
               ) : (
                 <input
+                  disabled={isScanning}
                   type="text"
                   value={prmProject}
                   onChange={(e) => setPrmProject(e.target.value)}
@@ -236,6 +259,7 @@ export const PrmImportModal: React.FC = () => {
               Сцена (Scene)
               {availableScenes.length > 0 ? (
                 <select
+                  disabled={isScanning}
                   value={prmScene}
                   onChange={(e) => setPrmScene(e.target.value)}
                   className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
@@ -245,6 +269,7 @@ export const PrmImportModal: React.FC = () => {
                 </select>
               ) : (
                 <input
+                  disabled={isScanning}
                   type="text"
                   value={prmScene}
                   onChange={(e) => setPrmScene(e.target.value)}
@@ -261,6 +286,7 @@ export const PrmImportModal: React.FC = () => {
         <section className="mb-4 space-y-2">
           <label className="inline-flex items-center gap-2 text-xs text-themeText-200 select-none">
             <input
+              disabled={isScanning}
               type="checkbox"
               checked={importLastVersionOnly}
               onChange={(e) => setImportLastVersionOnly(e.target.checked)}
@@ -277,8 +303,8 @@ export const PrmImportModal: React.FC = () => {
           <button
             type="button"
             className="px-4 py-1.5 rounded border border-[var(--menu-border)] text-themeText-200 hover:bg-themeBg-hover disabled:opacity-50"
-            onClick={() => setPrmModalOpen(false)}
             disabled={isScanning}
+            onClick={() => setPrmModalOpen(false)}
           >
             Отмена
           </button>
@@ -288,7 +314,7 @@ export const PrmImportModal: React.FC = () => {
             onClick={handleImport}
             disabled={isScanning || !prmYear || !prmProject || !prmScene}
           >
-            {isScanning ? 'Поиск...' : 'Импортировать'}
+            {isScanning ? loadingLabel : 'Импортировать'}
           </button>
         </div>
       </div>

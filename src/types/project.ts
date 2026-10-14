@@ -1,4 +1,5 @@
 import type { CanvasItem, NoteFontFamily } from './index'
+import type { CerebroBrief } from '../utils/cerebroBrief'
 
 export interface ViewportState {
   x: number
@@ -32,6 +33,7 @@ export type ProjectFile = ProjectFileV1 | ProjectFileV2
 export type ProjectCanvasItemV1 =
   | {
       type: 'video'
+      cerebroBrief?: CerebroBrief
       id: string
       x: number
       y: number
@@ -50,6 +52,7 @@ export type ProjectCanvasItemV1 =
     }
   | {
       type: 'image'
+      cerebroBrief?: CerebroBrief
       id: string
       x: number
       y: number
@@ -80,6 +83,7 @@ export type ProjectCanvasItemV1 =
 export type ProjectCanvasItemV2 =
   | {
       type: 'video'
+      cerebroBrief?: CerebroBrief
       id: string
       x: number
       y: number
@@ -100,6 +104,7 @@ export type ProjectCanvasItemV2 =
     }
   | {
       type: 'image'
+      cerebroBrief?: CerebroBrief
       storage: 'linked'
       id: string
       x: number
@@ -120,6 +125,7 @@ export type ProjectCanvasItemV2 =
     }
   | {
       type: 'image'
+      cerebroBrief?: CerebroBrief
       storage: 'asset'
       id: string
       x: number

@@ -1,6 +1,7 @@
 import type { ImageStorage } from './types'
 import type { DeserializedProject } from './types/project'
 import type { VideoFrameInfo } from './utils/videoFrames'
+import type { PrmBriefRequest, PrmBriefResult } from './utils/cerebroBrief'
 
 /** Window-level helpers from main (always-on-top, etc.). */
 export interface ElectronWindowAPI {
@@ -79,6 +80,8 @@ export interface ElectronProjectAPI {
     priorities: string[]
     lastVersionOnly?: boolean
   }) => Promise<string[]>
+  confirmPrmBriefImport: (payload: { count: number }) => Promise<'include' | 'skip' | 'cancel'>
+  importPrmBriefs: (payload: PrmBriefRequest) => Promise<PrmBriefResult>
   getPrmYears: () => Promise<string[]>
   getPrmProjects: (year: string) => Promise<string[]>
   getPrmScenes: (year: string, project: string) => Promise<string[]>

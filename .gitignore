@@ -14,3 +14,5 @@ electron.vite.config.*.mjs
 Thumbs.db
 
 .tmp-prm-frames-test/
+
+.tmp-prm-briefs-test/

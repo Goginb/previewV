@@ -14,6 +14,12 @@ import type {
   ViewportState,
 } from '../types/project'
 import { isNoteFontFamily } from './noteStyle'
+import { validateCerebroBrief } from './cerebroBrief'
+
+function cerebroBriefFields(value: unknown) {
+  const cerebroBrief = validateCerebroBrief(value)
+  return cerebroBrief ? { cerebroBrief } : {}
+}
 
 export const PROJECT_VERSION = 2
 
@@ -200,6 +206,7 @@ function validateItemV1(raw: unknown): ProjectCanvasItemV1 {
     }
     return {
       type: 'video',
+      ...cerebroBriefFields(raw.cerebroBrief),
       id,
       x,
       y,
@@ -227,6 +234,7 @@ function validateItemV1(raw: unknown): ProjectCanvasItemV1 {
     const imageSourcePath = optionalString(raw.imageSourcePath, 'item.imageSourcePath')
     return {
       type: 'image',
+      ...cerebroBriefFields(raw.cerebroBrief),
       id,
       x,
       y,
@@ -290,6 +298,7 @@ function validateItemV2(raw: unknown): ProjectCanvasItemV2 {
     }
     return {
       type: 'video',
+      ...cerebroBriefFields(raw.cerebroBrief),
       id,
       x,
       y,
@@ -322,6 +331,7 @@ function validateItemV2(raw: unknown): ProjectCanvasItemV2 {
       const previewAssetPath = optionalString(raw.previewAssetPath, 'item.previewAssetPath')
       return {
         type: 'image',
+        ...cerebroBriefFields(raw.cerebroBrief),
         storage: 'linked',
         id,
         x,
@@ -344,6 +354,7 @@ function validateItemV2(raw: unknown): ProjectCanvasItemV2 {
       const assetPath = mustBeString(raw.assetPath, 'item.assetPath')
       return {
         type: 'image',
+        ...cerebroBriefFields(raw.cerebroBrief),
         storage: 'asset',
         id,
         x,
@@ -455,6 +466,7 @@ export function serializeProject(params: SerializeProjectOptions): ProjectFileV2
       }
       return {
         type: 'video',
+        ...cerebroBriefFields(item.cerebroBrief),
         id: item.id,
         x: item.x,
         y: item.y,
@@ -477,6 +489,7 @@ export function serializeProject(params: SerializeProjectOptions): ProjectFileV2
         const previewAssetPath = params.previewAssetPathForImage?.(item)
         return {
           type: 'image',
+          ...cerebroBriefFields(item.cerebroBrief),
           storage: 'linked',
           id: item.id,
           x: item.x,
@@ -498,6 +511,7 @@ export function serializeProject(params: SerializeProjectOptions): ProjectFileV2
       const assetPath = params.assetPathForImage(item)
       return {
         type: 'image',
+        ...cerebroBriefFields(item.cerebroBrief),
         storage: 'asset',
         id: item.id,
         x: item.x,
@@ -585,6 +599,7 @@ export function deserializeProject(
       if (validated.type === 'video') {
         const video: VideoItem = {
           type: 'video',
+          ...cerebroBriefFields(validated.cerebroBrief),
           id: validated.id,
           x: validated.x,
           y: validated.y,
@@ -603,6 +618,7 @@ export function deserializeProject(
       if (validated.type === 'image') {
         const img: ImageItem = {
           type: 'image',
+          ...cerebroBriefFields(validated.cerebroBrief),
           id: validated.id,
           x: validated.x,
           y: validated.y,
@@ -646,6 +662,7 @@ export function deserializeProject(
       const effectiveRenderPath = validated.videoProxyPath ?? validated.videoPath
       const video: VideoItem = {
         type: 'video',
+        ...cerebroBriefFields(validated.cerebroBrief),
         id: validated.id,
         x: validated.x,
         y: validated.y,
@@ -672,6 +689,7 @@ export function deserializeProject(
           : null
         const img: ImageItem = {
           type: 'image',
+          ...cerebroBriefFields(validated.cerebroBrief),
           id: validated.id,
           x: validated.x,
           y: validated.y,
@@ -695,6 +713,7 @@ export function deserializeProject(
       const asset = resolveAssetMediaUrl(validated.assetPath, options)
       const img: ImageItem = {
         type: 'image',
+        ...cerebroBriefFields(validated.cerebroBrief),
         id: validated.id,
         x: validated.x,
         y: validated.y,

@@ -6,6 +6,7 @@ import { useClampedMenuPosition } from '../hooks/useClampedMenuPosition'
 import { useVideoPlaybackManager } from '../hooks/useVideoPlaybackManager'
 import { useVideoSourceBudget } from '../hooks/useVideoSourceBudget'
 import { VideoTile } from './VideoTile'
+import { PrmBriefPopup } from './PrmBriefPopup'
 import { NoteTile } from './NoteTile'
 import { ImageTile } from './ImageTile'
 import {
@@ -2518,6 +2519,7 @@ export const Canvas: React.FC = () => {
           </div>,
           document.body,
         )}
+      <PrmBriefPopup />
     </div>
   )
 }
