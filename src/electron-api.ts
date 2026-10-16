@@ -2,6 +2,7 @@ import type { ImageStorage } from './types'
 import type { DeserializedProject } from './types/project'
 import type { VideoFrameInfo } from './utils/videoFrames'
 import type { PrmBriefRequest, PrmBriefResult } from './utils/cerebroBrief'
+import type { StudioImportLayout } from './utils/studioImportPath'
 
 /** Window-level helpers from main (always-on-top, etc.). */
 export interface ElectronWindowAPI {
@@ -63,19 +64,22 @@ export interface ElectronProjectAPI {
   duplicateMediaImportDialog: (payload: {
     count: number
   }) => Promise<'add' | 'skip' | 'cancel'>
+  getStudioImportLayout: (year: string, project: string) => Promise<StudioImportLayout>
   scanDailies: (payload: {
     year: string
     project: string
+    episode?: string
     scene: string
     priorities: string[]
     lastVersionOnly?: boolean
   }) => Promise<string[]>
   getDailiesYears: () => Promise<string[]>
   getDailiesProjects: (year: string) => Promise<string[]>
-  getDailiesScenes: (year: string, project: string) => Promise<string[]>
+  getDailiesScenes: (year: string, project: string, episode?: string) => Promise<string[]>
   scanPrm: (payload: {
     year: string
     project: string
+    episode?: string
     scene: string
     priorities: string[]
     lastVersionOnly?: boolean
@@ -84,7 +88,7 @@ export interface ElectronProjectAPI {
   importPrmBriefs: (payload: PrmBriefRequest) => Promise<PrmBriefResult>
   getPrmYears: () => Promise<string[]>
   getPrmProjects: (year: string) => Promise<string[]>
-  getPrmScenes: (year: string, project: string) => Promise<string[]>
+  getPrmScenes: (year: string, project: string, episode?: string) => Promise<string[]>
 }
 
 export interface ResolvedImageImport {

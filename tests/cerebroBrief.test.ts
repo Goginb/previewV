@@ -125,3 +125,17 @@ test('Cerebro query sanitizes HTTP/RPC failure detail', async () => {
   const query = createCerebroQuery({ url: 'https://example.test/rpc', token: '123' }, (async () => new Response(JSON.stringify({ error: { message: 'secret' } }))) as typeof fetch)
   await assert.rejects(query('read'), e => e instanceof Error && !e.message.includes('secret') && e.message.includes('Cerebro'))
 })
+
+test('series PRM briefs include the selected episode and scene in every Cerebro path', async () => {
+  const paths: unknown[] = []
+  const result = await importPrmBriefs({ project: 'Show', episode: 'ep_15', scene: 'NRV', fileNames: ['NRV_0010_prm.mov'] }, async () => async (sql, ...params) => {
+    if (sql.includes('getTaskID_byURL')) { paths.push(params[0]); return [[10]] }
+    if (sql.includes('taskQuery_11')) return [task(1, 'NRV_0010')]
+    if (sql.includes('getTaskDefinitionId')) return [[1, 101]]
+    return [message(101, 'Тестовое ТЗ серии 15')]
+  })
+  assert.deepEqual(paths, ['/Show/episodes/ep_15/NRV'])
+  assert.equal(result.briefs['NRV_0010_prm.mov'].taskPath, '/Show/episodes/ep_15/NRV/NRV_0010')
+  assert.equal(result.briefs['NRV_0010_prm.mov'].status, 'ready')
+  await assert.rejects(importPrmBriefs({ project: 'Show', episode: '../ep_02', scene: 'NRV', fileNames: [] }), /Некорректные/)
+})

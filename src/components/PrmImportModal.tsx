@@ -1,18 +1,21 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { useUiStore } from '../store/uiStore'
 import { useCanvasStore } from '../store/canvasStore'
 import { defaultVideoTileSizeForNew } from '../utils/tileSizing'
 import { shouldGenerateProxiesForImport } from '../utils/proresImportPrompt'
 import type { CanvasItem } from '../types'
+import { StudioImportPathFields } from './StudioImportPathFields'
 import type { CerebroBrief } from '../utils/cerebroBrief'
 
 export const PrmImportModal: React.FC = () => {
   const {
     prmYear,
     prmProject,
+    prmEpisode,
     prmScene,
     setPrmYear,
     setPrmProject,
+    setPrmEpisode,
     setPrmScene,
     setPrmModalOpen,
   } = useUiStore()
@@ -21,56 +24,20 @@ export const PrmImportModal: React.FC = () => {
   const [loadingLabel, setLoadingLabel] = useState('Поиск…')
   const [importLastVersionOnly, setImportLastVersionOnly] = useState(true)
   
-  const [availableYears, setAvailableYears] = useState<string[]>([])
-  const [availableProjects, setAvailableProjects] = useState<string[]>([])
-  const [availableScenes, setAvailableScenes] = useState<string[]>([])
-
-  useEffect(() => {
-    window.electronAPI?.projectAPI.getPrmYears?.().then((res) => {
-      setAvailableYears(res ?? [])
-      if (res && res.length > 0 && !res.includes(useUiStore.getState().prmYear)) {
-        setPrmYear(res[0])
-      }
-    }).catch(() => {})
-  }, [setPrmYear])
-
-  useEffect(() => {
-    if (prmYear) {
-      window.electronAPI?.projectAPI.getPrmProjects?.(prmYear).then((res) => {
-        setAvailableProjects(res ?? [])
-        if (res && res.length > 0 && !res.includes(useUiStore.getState().prmProject)) {
-          setPrmProject(res[0])
-        }
-      }).catch(() => {})
-    } else {
-      setAvailableProjects([])
-    }
-  }, [prmYear, setPrmProject])
-
-  useEffect(() => {
-    if (prmYear && prmProject) {
-      window.electronAPI?.projectAPI.getPrmScenes?.(prmYear, prmProject).then((res) => {
-        setAvailableScenes(res ?? [])
-        if (res && res.length > 0 && !res.includes(useUiStore.getState().prmScene)) {
-          setPrmScene(res[0])
-        }
-      }).catch(() => {})
-    } else {
-      setAvailableScenes([])
-    }
-  }, [prmYear, prmProject, setPrmScene])
+  const [pathReady, setPathReady] = useState(false)
 
   const handleImport = async () => {
     try {
       setIsScanning(true)
       setLoadingLabel('Поиск…')
       const api = window.electronAPI?.projectAPI
-      if (!api) return
+      if (!api || !pathReady) return
 
       const paths = await api.scanPrm({
         year: prmYear,
         project: prmProject,
         scene: prmScene,
+        ...(prmEpisode ? { episode: prmEpisode } : {}),
         priorities: [],
         lastVersionOnly: importLastVersionOnly,
       })
@@ -88,6 +55,7 @@ export const PrmImportModal: React.FC = () => {
         setLoadingLabel('Загрузка ТЗ…')
         const result = await api.importPrmBriefs({
           project: prmProject, scene: prmScene,
+          ...(prmEpisode ? { episode: prmEpisode } : {}),
           fileNames: paths.map(p => p.split(/[/\\]/).pop() || ''),
         })
         briefs = result.briefs
@@ -208,80 +176,11 @@ export const PrmImportModal: React.FC = () => {
           </button>
         </div>
 
-        <section className="mb-4 space-y-3">
-          <h3 className="text-sm border-b border-[var(--theme-divider)] pb-1 font-semibold text-themeText-200">Путь</h3>
-          <div className="grid grid-cols-3 gap-3">
-            <label className="flex flex-col gap-1 text-xs text-themeText-300">
-              Год (Year)
-              {availableYears.length > 0 ? (
-                <select
-                  disabled={isScanning}
-                  value={prmYear}
-                  onChange={(e) => setPrmYear(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                >
-                  {!availableYears.includes(prmYear) && <option value={prmYear}>{prmYear}</option>}
-                  {availableYears.map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-              ) : (
-                <input
-                  disabled={isScanning}
-                  type="text"
-                  value={prmYear}
-                  onChange={(e) => setPrmYear(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                />
-              )}
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-themeText-300">
-              Проект (Project)
-              {availableProjects.length > 0 ? (
-                <select
-                  disabled={isScanning}
-                  value={prmProject}
-                  onChange={(e) => setPrmProject(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                >
-                  {!availableProjects.includes(prmProject) && <option value={prmProject}>{prmProject}</option>}
-                  {availableProjects.map(p => <option key={p} value={p}>{p}</option>)}
-                </select>
-              ) : (
-                <input
-                  disabled={isScanning}
-                  type="text"
-                  value={prmProject}
-                  onChange={(e) => setPrmProject(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                />
-              )}
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-themeText-300">
-              Сцена (Scene)
-              {availableScenes.length > 0 ? (
-                <select
-                  disabled={isScanning}
-                  value={prmScene}
-                  onChange={(e) => setPrmScene(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                >
-                  {!availableScenes.includes(prmScene) && <option value={prmScene}>{prmScene}</option>}
-                  {availableScenes.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-              ) : (
-                <input
-                  disabled={isScanning}
-                  type="text"
-                  value={prmScene}
-                  onChange={(e) => setPrmScene(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                />
-              )}
-            </label>
-          </div>
-          <div className="text-[10px] text-themeText-400 font-mono mt-1 break-all">
-            Z:\_Projects\{prmYear || '2024'}\{prmProject || 'Project'}\episodes\{prmScene || 'SCN'}\_prm
-          </div>
-        </section>
+        <StudioImportPathFields kind="prm"
+          year={prmYear} project={prmProject} episode={prmEpisode} scene={prmScene}
+          setYear={setPrmYear} setProject={setPrmProject} setEpisode={setPrmEpisode} setScene={setPrmScene}
+          disabled={isScanning} onReadyChange={setPathReady}
+        />
 
         <section className="mb-4 space-y-2">
           <label className="inline-flex items-center gap-2 text-xs text-themeText-200 select-none">
@@ -312,7 +211,7 @@ export const PrmImportModal: React.FC = () => {
             type="button"
             className="px-4 py-1.5 rounded bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50 font-medium"
             onClick={handleImport}
-            disabled={isScanning || !prmYear || !prmProject || !prmScene}
+            disabled={isScanning || !pathReady}
           >
             {isScanning ? loadingLabel : 'Импортировать'}
           </button>

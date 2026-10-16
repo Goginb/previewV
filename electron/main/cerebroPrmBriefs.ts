@@ -28,7 +28,8 @@ export function definitionToText(html: string): string {
 }
 function validateRequest(raw: PrmBriefRequest): void {
   if (!raw || typeof raw.project !== 'string' || typeof raw.scene !== 'string' ||
-      !raw.project.trim() || !raw.scene.trim() || [raw.project, raw.scene].some(s => s.length > 256 || /[/\\\0]/.test(s)) ||
+      !raw.project.trim() || !raw.scene.trim() || [raw.project, raw.scene, ...(raw.episode ? [raw.episode] : [])].some(s => s === '.' || s === '..' || s.length > 256 || /[/\\\0]/.test(s)) ||
+      (raw.episode !== undefined && typeof raw.episode !== 'string') ||
       !Array.isArray(raw.fileNames) || raw.fileNames.length > 10000 ||
       raw.fileNames.some(s => typeof s !== 'string' || s.length > 1024 || /[/\\\0]/.test(s))) {
     throw new Error('Некорректные параметры импорта ТЗ.')
@@ -44,7 +45,7 @@ export async function importPrmBriefs(raw: PrmBriefRequest, connect: () => Promi
   if (!names.length) return { briefs }
   try {
     const query = await connect()
-    const episodePath = '/' + raw.project + '/episodes/' + raw.scene
+    const episodePath = '/' + [raw.project, 'episodes', ...(raw.episode ? [raw.episode] : []), raw.scene].join('/')
     const episode = safeId((await query('select * from "getTaskID_byURL"(?)', episodePath))[0]?.[0])
     if (!episode) return { briefs }
     const tasks = await query('select * from "taskQuery_11"(array(select uid from "_task_list_00"(?::bigint,0)))', episode)

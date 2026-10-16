@@ -29,6 +29,7 @@ const query = async sql => {
   return [[0, 101, 1, 0, 0, 0, 0, '<p>Убрать тестовый маркер.</p><p>Сохранить тени.</p>' + '<p>Дополнительная строка тестового ТЗ для проверки прокрутки.</p>'.repeat(30)], [0, 102, 2, 0, 0, 0, 0, '<p>&nbsp;</p>']]
 }
 const handlers = {
+  'studio:get-import-layout': async () => ({ scenes: ['TEST'], episodes: [] }),
   'prm:get-years': async () => ['2026'], 'prm:get-projects': async () => ['Test'], 'prm:get-scenes': async () => ['TEST'],
   'scan-prm': async (_event, payload) => scanPrmDirectory(root, payload.lastVersionOnly),
   'prm:import-briefs': async (_event, payload) => { imports++; return importPrmBriefs(payload, async () => query) },

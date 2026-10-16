@@ -32,6 +32,7 @@ import type { DeserializedProject, ProjectFile } from '../../src/types/project'
 import { scanDailiesFolder, getDailiesYears, getDailiesProjects, getDailiesScenes } from './dailiesScanner'
 import { scanPrmFolder, getPrmYears, getPrmProjects, getPrmScenes } from './prmScanner'
 import { importPrmBriefs } from './cerebroPrmBriefs'
+import { getStudioImportLayout } from './studioImportPaths'
 
 const PROJECT_EXT = '.previewv'
 
@@ -2141,9 +2142,11 @@ app.whenReady().then(() => {
     return await scanDailiesFolder(payload)
   })
 
+  ipcMain.handle('studio:get-import-layout', async (_e, { year, project }) => getStudioImportLayout(year, project))
+
   ipcMain.handle('dailies:get-years', async () => getDailiesYears())
   ipcMain.handle('dailies:get-projects', async (_e, { year }) => getDailiesProjects(year))
-  ipcMain.handle('dailies:get-scenes', async (_e, { year, project }) => getDailiesScenes(year, project))
+  ipcMain.handle('dailies:get-scenes', async (_e, { year, project, episode }) => getDailiesScenes(year, project, episode))
 
   ipcMain.handle('video:get-frame-info', async (_event, filePath: unknown) => {
     return typeof filePath === 'string' ? getVideoFrameInfo(filePath) : null
@@ -2168,7 +2171,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle('prm:get-years', async () => getPrmYears())
   ipcMain.handle('prm:get-projects', async (_e, { year }) => getPrmProjects(year))
-  ipcMain.handle('prm:get-scenes', async (_e, { year, project }) => getPrmScenes(year, project))
+  ipcMain.handle('prm:get-scenes', async (_e, { year, project, episode }) => getPrmScenes(year, project, episode))
 
   ipcMain.handle(
     'duplicate-media-import-dialog',

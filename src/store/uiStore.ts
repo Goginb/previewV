@@ -13,12 +13,14 @@ interface UiState {
   
   dailiesYear: string
   dailiesProject: string
+  dailiesEpisode: string
   dailiesScene: string
   dailiesPriorities: string[]
   isDailiesModalOpen: boolean
 
   prmYear: string
   prmProject: string
+  prmEpisode: string
   prmScene: string
   prmPriorities: string[]
   isPrmModalOpen: boolean
@@ -31,12 +33,14 @@ interface UiState {
   
   setDailiesYear: (year: string) => void
   setDailiesProject: (project: string) => void
+  setDailiesEpisode: (episode: string) => void
   setDailiesScene: (scene: string) => void
   setDailiesPriorities: (priorities: string[]) => void
   setDailiesModalOpen: (open: boolean) => void
 
   setPrmYear: (year: string) => void
   setPrmProject: (project: string) => void
+  setPrmEpisode: (episode: string) => void
   setPrmScene: (scene: string) => void
   setPrmPriorities: (priorities: string[]) => void
   setPrmModalOpen: (open: boolean) => void
@@ -49,7 +53,7 @@ function clampGrid(v: number): number {
   return Math.max(8, Math.min(256, Math.round(v)))
 }
 
-function readPrefs(): Partial<Pick<UiState, 'theme' | 'showBackgroundGrid' | 'gridSizeX' | 'gridSizeY' | 'dailiesYear' | 'dailiesProject' | 'dailiesScene' | 'dailiesPriorities' | 'prmYear' | 'prmProject' | 'prmScene' | 'prmPriorities'>> {
+function readPrefs(): Partial<Pick<UiState, 'theme' | 'showBackgroundGrid' | 'gridSizeX' | 'gridSizeY' | 'dailiesYear' | 'dailiesProject' | 'dailiesEpisode' | 'dailiesScene' | 'dailiesPriorities' | 'prmYear' | 'prmProject' | 'prmEpisode' | 'prmScene' | 'prmPriorities'>> {
   try {
     const raw = localStorage.getItem(UI_PREFS_KEY)
     if (!raw) return {}
@@ -60,10 +64,12 @@ function readPrefs(): Partial<Pick<UiState, 'theme' | 'showBackgroundGrid' | 'gr
       gridSizeY?: number
       dailiesYear?: string
       dailiesProject?: string
+      dailiesEpisode?: string
       dailiesScene?: string
       dailiesPriorities?: string[]
       prmYear?: string
       prmProject?: string
+      prmEpisode?: string
       prmScene?: string
       prmPriorities?: string[]
     }
@@ -74,10 +80,12 @@ function readPrefs(): Partial<Pick<UiState, 'theme' | 'showBackgroundGrid' | 'gr
       gridSizeY: clampGrid(parsed.gridSizeY ?? 32),
       dailiesYear: parsed.dailiesYear ?? new Date().getFullYear().toString(),
       dailiesProject: parsed.dailiesProject ?? 'Volchok',
+      dailiesEpisode: parsed.dailiesEpisode ?? '',
       dailiesScene: parsed.dailiesScene ?? 'JMP',
       dailiesPriorities: parsed.dailiesPriorities ?? ['comp', 'cln, clnp', '', '', ''],
       prmYear: parsed.prmYear ?? new Date().getFullYear().toString(),
       prmProject: parsed.prmProject ?? 'Volchok',
+      prmEpisode: parsed.prmEpisode ?? '',
       prmScene: parsed.prmScene ?? 'JMP',
       prmPriorities: parsed.prmPriorities ?? ['comp', 'cln, clnp', '', '', ''],
     }
@@ -86,7 +94,7 @@ function readPrefs(): Partial<Pick<UiState, 'theme' | 'showBackgroundGrid' | 'gr
   }
 }
 
-function savePrefs(state: Pick<UiState, 'theme' | 'showBackgroundGrid' | 'gridSizeX' | 'gridSizeY' | 'dailiesYear' | 'dailiesProject' | 'dailiesScene' | 'dailiesPriorities' | 'prmYear' | 'prmProject' | 'prmScene' | 'prmPriorities'>): void {
+function savePrefs(state: Pick<UiState, 'theme' | 'showBackgroundGrid' | 'gridSizeX' | 'gridSizeY' | 'dailiesYear' | 'dailiesProject' | 'dailiesEpisode' | 'dailiesScene' | 'dailiesPriorities' | 'prmYear' | 'prmProject' | 'prmEpisode' | 'prmScene' | 'prmPriorities'>): void {
   try {
     localStorage.setItem(UI_PREFS_KEY, JSON.stringify(state))
   } catch {
@@ -105,12 +113,14 @@ export const useUiStore = create<UiState>((set) => ({
   gridSizeY: boot.gridSizeY ?? 32,
   dailiesYear: boot.dailiesYear ?? new Date().getFullYear().toString(),
   dailiesProject: boot.dailiesProject ?? 'Volchok',
+  dailiesEpisode: boot.dailiesEpisode ?? '',
   dailiesScene: boot.dailiesScene ?? 'JMP',
   dailiesPriorities: boot.dailiesPriorities ?? ['comp', 'cln, clnp', '', '', ''],
   isDailiesModalOpen: false,
 
   prmYear: boot.prmYear ?? new Date().getFullYear().toString(),
   prmProject: boot.prmProject ?? 'Volchok',
+  prmEpisode: boot.prmEpisode ?? '',
   prmScene: boot.prmScene ?? 'JMP',
   prmPriorities: boot.prmPriorities ?? ['comp', 'cln, clnp', '', '', ''],
   isPrmModalOpen: false,
@@ -140,12 +150,14 @@ export const useUiStore = create<UiState>((set) => ({
   
   setDailiesYear: (dailiesYear) => set((s) => { savePrefs({ ...s, dailiesYear }); return { dailiesYear } }),
   setDailiesProject: (dailiesProject) => set((s) => { savePrefs({ ...s, dailiesProject }); return { dailiesProject } }),
+  setDailiesEpisode: (dailiesEpisode) => set((s) => { savePrefs({ ...s, dailiesEpisode }); return { dailiesEpisode } }),
   setDailiesScene: (dailiesScene) => set((s) => { savePrefs({ ...s, dailiesScene }); return { dailiesScene } }),
   setDailiesPriorities: (dailiesPriorities) => set((s) => { savePrefs({ ...s, dailiesPriorities }); return { dailiesPriorities } }),
   setDailiesModalOpen: (isDailiesModalOpen) => set({ isDailiesModalOpen }),
 
   setPrmYear: (prmYear) => set((s) => { savePrefs({ ...s, prmYear }); return { prmYear } }),
   setPrmProject: (prmProject) => set((s) => { savePrefs({ ...s, prmProject }); return { prmProject } }),
+  setPrmEpisode: (prmEpisode) => set((s) => { savePrefs({ ...s, prmEpisode }); return { prmEpisode } }),
   setPrmScene: (prmScene) => set((s) => { savePrefs({ ...s, prmScene }); return { prmScene } }),
   setPrmPriorities: (prmPriorities) => set((s) => { savePrefs({ ...s, prmPriorities }); return { prmPriorities } }),
   setPrmModalOpen: (isPrmModalOpen) => set({ isPrmModalOpen }),

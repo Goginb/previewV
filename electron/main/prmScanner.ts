@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs'
 import path from 'path'
+import { getStudioYears, getStudioProjects, getStudioScenes, resolveStudioMediaDirectories } from './studioImportPaths'
 import { selectLatestPrmVersions } from '../../src/utils/prmVersions'
 import { isMediaFilePath } from '../../src/utils/mediaFileExtensions'
 
@@ -7,39 +8,18 @@ export interface ScanPrmOpts {
   year: string
   project: string
   scene: string
+  episode?: string
   lastVersionOnly?: boolean
 }
 
-// Helpers for UI Dropdowns
-async function getSubDirs(targetPath: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(targetPath, { withFileTypes: true })
-    return entries.filter(e => e.isDirectory()).map(e => e.name)
-  } catch (err) {
-    return []
-  }
-}
+export const getPrmYears = getStudioYears
+export const getPrmProjects = getStudioProjects
+export const getPrmScenes = getStudioScenes
 
-export async function getPrmYears(): Promise<string[]> {
-  const years = await getSubDirs(`Z:\\_Projects`)
-  return years.filter(y => y.match(/^\d{4}$/)).sort().reverse()
-}
-
-export async function getPrmProjects(year: string): Promise<string[]> {
-  if (!year) return []
-  const res = await getSubDirs(`Z:\\_Projects\\${year}`)
-  return res.sort()
-}
-
-export async function getPrmScenes(year: string, project: string): Promise<string[]> {
-  if (!year || !project) return []
-  const res = await getSubDirs(`Z:\\_Projects\\${year}\\${project}\\episodes`)
-  return res.sort()
-}
-
-export async function scanPrmFolder(opts: ScanPrmOpts): Promise<string[]> {
-  const rootDir = `Z:\\_Projects\\${opts.year}\\${opts.project}\\episodes\\${opts.scene}\\_prm`
-  return scanPrmDirectory(rootDir, opts.lastVersionOnly ?? false)
+export async function scanPrmFolder(opts: ScanPrmOpts, projectsRoot?: string): Promise<string[]> {
+  const roots = await resolveStudioMediaDirectories(opts, 'prm', projectsRoot)
+  const results = await Promise.all(roots.map(root => scanPrmDirectory(root, opts.lastVersionOnly ?? false)))
+  return results.flat()
 }
 
 export async function scanPrmDirectory(rootDir: string, lastVersionOnly = false): Promise<string[]> {

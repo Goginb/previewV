@@ -50,18 +50,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('enumerate-folder-media', folderPath),
     duplicateMediaImportDialog: (payload: { count: number }) =>
       ipcRenderer.invoke('duplicate-media-import-dialog', payload),
-    scanDailies: (payload: { year: string; project: string; scene: string; priorities: string[] }) =>
+    getStudioImportLayout: (year: string, project: string) => ipcRenderer.invoke('studio:get-import-layout', { year, project }),
+    scanDailies: (payload: { year: string; project: string; episode?: string; scene: string; priorities: string[] }) =>
       ipcRenderer.invoke('scan-dailies', payload),
     getDailiesYears: () => ipcRenderer.invoke('dailies:get-years'),
     getDailiesProjects: (year: string) => ipcRenderer.invoke('dailies:get-projects', { year }),
-    getDailiesScenes: (year: string, project: string) => ipcRenderer.invoke('dailies:get-scenes', { year, project }),
-    scanPrm: (payload: { year: string; project: string; scene: string; priorities: string[]; lastVersionOnly?: boolean }) =>
+    getDailiesScenes: (year: string, project: string, episode?: string) => ipcRenderer.invoke('dailies:get-scenes', { year, project, episode }),
+    scanPrm: (payload: { year: string; project: string; episode?: string; scene: string; priorities: string[]; lastVersionOnly?: boolean }) =>
       ipcRenderer.invoke('scan-prm', payload),
     confirmPrmBriefImport: (payload: { count: number }) => ipcRenderer.invoke('prm:confirm-brief-import', payload),
-    importPrmBriefs: (payload: { project: string; scene: string; fileNames: string[] }) => ipcRenderer.invoke('prm:import-briefs', payload),
+    importPrmBriefs: (payload: { project: string; episode?: string; scene: string; fileNames: string[] }) => ipcRenderer.invoke('prm:import-briefs', payload),
     getPrmYears: () => ipcRenderer.invoke('prm:get-years'),
     getPrmProjects: (year: string) => ipcRenderer.invoke('prm:get-projects', { year }),
-    getPrmScenes: (year: string, project: string) => ipcRenderer.invoke('prm:get-scenes', { year, project }),
+    getPrmScenes: (year: string, project: string, episode?: string) => ipcRenderer.invoke('prm:get-scenes', { year, project, episode }),
   },
 })
 

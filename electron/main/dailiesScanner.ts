@@ -1,10 +1,12 @@
 import { promises as fs } from 'fs'
 import path from 'path'
+import { getStudioYears, getStudioProjects, getStudioScenes, resolveStudioMediaDirectories } from './studioImportPaths'
 
 export interface ScanDailiesOpts {
   year: string
   project: string
   scene: string
+  episode?: string
   priorities: string[]
   lastVersionOnly?: boolean
 }
@@ -13,35 +15,17 @@ function parseKeywords(prioStr: string): string[] {
   return prioStr.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
 }
 
-// Helpers for UI Dropdowns
-async function getSubDirs(targetPath: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(targetPath, { withFileTypes: true })
-    return entries.filter(e => e.isDirectory()).map(e => e.name)
-  } catch (err) {
-    return []
-  }
+export const getDailiesYears = getStudioYears
+export const getDailiesProjects = getStudioProjects
+export const getDailiesScenes = getStudioScenes
+
+export async function scanDailiesFolder(opts: ScanDailiesOpts, projectsRoot?: string): Promise<string[]> {
+  const roots = await resolveStudioMediaDirectories(opts, 'dailies', projectsRoot)
+  const results = await Promise.all(roots.map(root => scanDailiesDirectory(root, opts)))
+  return results.flat()
 }
 
-export async function getDailiesYears(): Promise<string[]> {
-  const years = await getSubDirs(`Z:\\_Projects`)
-  return years.filter(y => y.match(/^\d{4}$/)).sort().reverse() // Show newest first
-}
-
-export async function getDailiesProjects(year: string): Promise<string[]> {
-  if (!year) return []
-  const res = await getSubDirs(`Z:\\_Projects\\${year}`)
-  return res.sort()
-}
-
-export async function getDailiesScenes(year: string, project: string): Promise<string[]> {
-  if (!year || !project) return []
-  const res = await getSubDirs(`Z:\\_Projects\\${year}\\${project}\\episodes`)
-  return res.sort()
-}
-
-export async function scanDailiesFolder(opts: ScanDailiesOpts): Promise<string[]> {
-  const rootDir = `Z:\\_Projects\\${opts.year}\\${opts.project}\\episodes\\${opts.scene}\\_dailies`
+export async function scanDailiesDirectory(rootDir: string, opts: Pick<ScanDailiesOpts, 'priorities' | 'lastVersionOnly'>): Promise<string[]> {
   const resultPaths: string[] = []
 
   try {

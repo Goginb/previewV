@@ -8,7 +8,7 @@ export interface CerebroBrief {
   projectId?: number
   taskPath?: string
 }
-export interface PrmBriefRequest { project: string; scene: string; fileNames: string[] }
+export interface PrmBriefRequest { project: string; episode?: string; scene: string; fileNames: string[] }
 export interface PrmBriefResult { briefs: Record<string, CerebroBrief>; warning?: string }
 
 export function validateCerebroBrief(value: unknown): CerebroBrief | undefined {

@@ -1,18 +1,21 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { useUiStore } from '../store/uiStore'
 import { useCanvasStore } from '../store/canvasStore'
 import { defaultVideoTileSizeForNew } from '../utils/tileSizing'
 import { shouldGenerateProxiesForImport } from '../utils/proresImportPrompt'
 import type { CanvasItem } from '../types'
+import { StudioImportPathFields } from './StudioImportPathFields'
 
 export const DailiesImportModal: React.FC = () => {
   const {
     dailiesYear,
     dailiesProject,
+    dailiesEpisode,
     dailiesScene,
     dailiesPriorities,
     setDailiesYear,
     setDailiesProject,
+    setDailiesEpisode,
     setDailiesScene,
     setDailiesPriorities,
     setDailiesModalOpen,
@@ -21,56 +24,19 @@ export const DailiesImportModal: React.FC = () => {
   const [isScanning, setIsScanning] = useState(false)
   const [importLastVersionOnly, setImportLastVersionOnly] = useState(true)
   
-  const [availableYears, setAvailableYears] = useState<string[]>([])
-  const [availableProjects, setAvailableProjects] = useState<string[]>([])
-  const [availableScenes, setAvailableScenes] = useState<string[]>([])
-
-  useEffect(() => {
-    window.electronAPI?.projectAPI.getDailiesYears?.().then((res) => {
-      setAvailableYears(res ?? [])
-      // Auto-select if current is invalid, or if first load
-      if (res && res.length > 0 && !res.includes(useUiStore.getState().dailiesYear)) {
-        setDailiesYear(res[0])
-      }
-    }).catch(() => {})
-  }, [setDailiesYear])
-
-  useEffect(() => {
-    if (dailiesYear) {
-      window.electronAPI?.projectAPI.getDailiesProjects?.(dailiesYear).then((res) => {
-        setAvailableProjects(res ?? [])
-        if (res && res.length > 0 && !res.includes(useUiStore.getState().dailiesProject)) {
-          setDailiesProject(res[0])
-        }
-      }).catch(() => {})
-    } else {
-      setAvailableProjects([])
-    }
-  }, [dailiesYear, setDailiesProject])
-
-  useEffect(() => {
-    if (dailiesYear && dailiesProject) {
-      window.electronAPI?.projectAPI.getDailiesScenes?.(dailiesYear, dailiesProject).then((res) => {
-        setAvailableScenes(res ?? [])
-        if (res && res.length > 0 && !res.includes(useUiStore.getState().dailiesScene)) {
-          setDailiesScene(res[0])
-        }
-      }).catch(() => {})
-    } else {
-      setAvailableScenes([])
-    }
-  }, [dailiesYear, dailiesProject, setDailiesScene])
+  const [pathReady, setPathReady] = useState(false)
 
   const handleImport = async () => {
     try {
       setIsScanning(true)
       const api = window.electronAPI?.projectAPI
-      if (!api) return
+      if (!api || !pathReady) return
 
       const paths = await api.scanDailies({
         year: dailiesYear,
         project: dailiesProject,
         scene: dailiesScene,
+        ...(dailiesEpisode ? { episode: dailiesEpisode } : {}),
         priorities: dailiesPriorities,
         lastVersionOnly: importLastVersionOnly,
       })
@@ -198,74 +164,11 @@ export const DailiesImportModal: React.FC = () => {
           </button>
         </div>
 
-        <section className="mb-4 space-y-3">
-          <h3 className="text-sm border-b border-[var(--theme-divider)] pb-1 font-semibold text-themeText-200">Путь</h3>
-          <div className="grid grid-cols-3 gap-3">
-            <label className="flex flex-col gap-1 text-xs text-themeText-300">
-              Год (Year)
-              {availableYears.length > 0 ? (
-                <select
-                  value={dailiesYear}
-                  onChange={(e) => setDailiesYear(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                >
-                  {!availableYears.includes(dailiesYear) && <option value={dailiesYear}>{dailiesYear}</option>}
-                  {availableYears.map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={dailiesYear}
-                  onChange={(e) => setDailiesYear(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                />
-              )}
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-themeText-300">
-              Проект (Project)
-              {availableProjects.length > 0 ? (
-                <select
-                  value={dailiesProject}
-                  onChange={(e) => setDailiesProject(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                >
-                  {!availableProjects.includes(dailiesProject) && <option value={dailiesProject}>{dailiesProject}</option>}
-                  {availableProjects.map(p => <option key={p} value={p}>{p}</option>)}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={dailiesProject}
-                  onChange={(e) => setDailiesProject(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                />
-              )}
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-themeText-300">
-              Сцена (Scene)
-              {availableScenes.length > 0 ? (
-                <select
-                  value={dailiesScene}
-                  onChange={(e) => setDailiesScene(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                >
-                  {!availableScenes.includes(dailiesScene) && <option value={dailiesScene}>{dailiesScene}</option>}
-                  {availableScenes.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={dailiesScene}
-                  onChange={(e) => setDailiesScene(e.target.value)}
-                  className="rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1.5 text-themeText-100"
-                />
-              )}
-            </label>
-          </div>
-          <div className="text-[10px] text-themeText-400 font-mono mt-1 break-all">
-            Z:\_Projects\{dailiesYear || '2024'}\{dailiesProject || 'Project'}\episodes\{dailiesScene || 'SCN'}\_dailies
-          </div>
-        </section>
+        <StudioImportPathFields kind="dailies"
+          year={dailiesYear} project={dailiesProject} episode={dailiesEpisode} scene={dailiesScene}
+          setYear={setDailiesYear} setProject={setDailiesProject} setEpisode={setDailiesEpisode} setScene={setDailiesScene}
+          disabled={isScanning} onReadyChange={setPathReady}
+        />
 
         <section className="mb-4 space-y-2">
           <h3 className="text-sm border-b border-[var(--theme-divider)] pb-1 font-semibold text-themeText-200">Приоритеты имен (через запятую)</h3>
@@ -311,7 +214,7 @@ export const DailiesImportModal: React.FC = () => {
             type="button"
             className="px-4 py-1.5 rounded bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50 font-medium"
             onClick={handleImport}
-            disabled={isScanning || !dailiesYear || !dailiesProject || !dailiesScene}
+            disabled={isScanning || !pathReady}
           >
             {isScanning ? 'Поиск...' : 'Импортировать'}
           </button>
