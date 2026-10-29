@@ -3,6 +3,7 @@ import { Rnd } from 'react-rnd'
 import { useCanvasStore } from '../store/canvasStore'
 import { useVideoColorStore } from '../store/videoColorStore'
 import { videoRegistry } from '../utils/videoRegistry'
+import { videoFrameStepRegistry } from '../utils/videoFrameStep'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
 import { collectLiveDragTargets } from '../utils/liveDragTargets'
 import { setVideoUserPausedByUser } from '../utils/videoUserPausedRegistry'
@@ -622,9 +623,14 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     }
   }
 
-  const stepFrame = useCallback((direction: -1 | 1) => {
+  const stepFrame = useCallback((direction: -1 | 1, pauseBeforeStep = false): boolean => {
     const v = videoRef.current
-    if (!v || !v.paused) return
+    if (!v || !mediaActive || !v.hasAttribute('src') || v.readyState < 1) return false
+    if (pauseBeforeStep) {
+      setManualPlaybackAllowedInSuspended(tile.id, false)
+      setVideoUserPausedByUser(tile.id, true)
+      v.pause()
+    } else if (!v.paused) return false
     v.loop = false
 
     if (frameInfo) {
@@ -633,7 +639,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
       v.currentTime = targetTime
       setCurrentTime(targetTime)
       scheduleSyncAfterSeek()
-      return
+      return true
     }
     const frameDuration = Math.min(
       MAX_FRAME_DURATION,
@@ -653,7 +659,16 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     v.currentTime = target
     setCurrentTime(target)
     scheduleSyncAfterSeek()
-  }, [frameInfo, scheduleSyncAfterSeek])
+    return true
+  }, [frameInfo, mediaActive, scheduleSyncAfterSeek, tile.id])
+
+  useEffect(() => {
+    const stepSelectedFrame = (direction: -1 | 1) => stepFrame(direction, true)
+    videoFrameStepRegistry.set(tile.id, stepSelectedFrame)
+    return () => {
+      if (videoFrameStepRegistry.get(tile.id) === stepSelectedFrame) videoFrameStepRegistry.delete(tile.id)
+    }
+  }, [stepFrame, tile.id])
 
   const currentFrame = frameInfo ? frameAtTime(currentTime, frameInfo) : null
   const progressPct = frameInfo

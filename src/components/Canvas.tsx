@@ -14,6 +14,7 @@ import {
   type CanvasProjectMenuAction,
 } from './CanvasCommonMenuSection'
 import { videoRegistry } from '../utils/videoRegistry'
+import { frameStepDirectionForKey, videoFrameStepRegistry } from '../utils/videoFrameStep'
 import { imageDrawUndoRegistry } from '../utils/imageDrawUndoRegistry'
 import { imageDrawRedoRegistry } from '../utils/imageDrawRedoRegistry'
 import { imageDrawBakeRegistry } from '../utils/imageDrawBakeRegistry'
@@ -1128,6 +1129,18 @@ export const Canvas: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector('[data-previewv-modal="true"]')) return
+
+      const frameDirection = frameStepDirectionForKey(e)
+      if (frameDirection && !e.defaultPrevented && !isTypingTarget(e) && !document.querySelector('[aria-modal="true"]')) {
+        const state = useCanvasStore.getState()
+        const selected = new Set(state.selectedIds)
+        const videos = state.items.filter(item => item.type === 'video' && selected.has(item.id))
+        if (videos.length) {
+          e.preventDefault()
+          for (const video of videos) videoFrameStepRegistry.get(video.id)?.(frameDirection)
+          return
+        }
+      }
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyZ') {
         e.preventDefault()

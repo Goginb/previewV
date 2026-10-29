@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { VIDEO_FRAME_STEP_HOTKEYS } from '../utils/videoFrameStep'
 import flightImage from '../assets/help/user-refs/flight.png'
 import goldGrabImage from '../assets/help/user-refs/gold-grab.png'
 import robotControlsImage from '../assets/help/user-refs/robot-controls.png'
@@ -186,6 +187,7 @@ const HOTKEY_GROUPS: HotkeyGroup[] = [
     accent: 'violet',
     items: [
       { keys: 'Space', action: 'Play / pause выбранных видео' },
+      ...VIDEO_FRAME_STEP_HOTKEYS,
       { keys: '~ / Ё', action: 'Включить или выключить звук видео при наведении' },
       { keys: 'H', action: 'Отразить выбранные медиа по горизонтали' },
       { keys: 'V', action: 'Отразить выбранные медиа по вертикали' },
@@ -399,6 +401,10 @@ export const HelpGuideModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                 <span className="text-themeText-300">A</span> — показать весь холст ·{' '}
                 <span className="text-themeText-300">. после Ю</span> — найти видео
               </div>
+              <p className="mt-2 text-xs leading-5 text-themeText-400">
+                Покадровый просмотр: выделите видеоплитку. <b>, / Б / &lt;</b> — кадр назад,{' '}
+                <b>. / Ю / &gt;</b> — кадр вперёд. Видео остаётся на паузе. Если выделено несколько видео, листаются все выделенные.
+              </p>
             </section>
 
             <section className="mt-7 overflow-hidden rounded-2xl border border-cyan-500/20 bg-black/10">

@@ -20,9 +20,9 @@ makeClip('25fps.webm', '25', 50, 'libvpx')
 makeClip('variable.mp4', '25', 20, 'libx264', ['-vf', "select='lt(n,10)+gte(n,20)',setpts=PTS-STARTPTS", '-fps_mode', 'vfr'])
 app.setPath('userData', path.join(taskDir, 'profile-' + Date.now()))
 const projectPath = path.join(taskDir, 'frames.previewv')
-fs.writeFileSync(projectPath, JSON.stringify({ version: 1, viewport: { x: 0, y: 0, scale: 1 }, meta: { createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }, items: clips.map((clip, i) => ({
+fs.writeFileSync(projectPath, JSON.stringify({ version: 1, viewport: { x: 0, y: 0, scale: 1 }, meta: { createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }, items: [...clips.map((clip, i) => ({
   type: 'video', id: `clip-${i}`, fileName: clip.name, videoPath: path.join(taskDir, clip.name), sourceFilePath: path.join(taskDir, clip.name), srcUrl: 'media:///' + path.join(taskDir, clip.name).replace(/\\/g, '/'), x: 20 + i * 370, y: 100, width: 320, height: 238, aspectApplied: true,
-})) }))
+})), { type: 'note', id: 'frame-test-note', text: 'Тестовая заметка', x: 20, y: 440, width: 340, height: 160, fontSize: 14 }] }))
 process.argv.push(projectPath)
 const originalProject = fs.readFileSync(projectPath, 'utf8')
 const prmRoot = path.join(taskDir, 'local-prm')
@@ -61,6 +61,36 @@ async function seek(index, pct) {
   })()`)
   const expected = 1 + Math.round((clips[index].count - 1) * pct)
   await until(() => evaluate(`!document.querySelector('[data-item-id="clip-${index}"] video').seeking && document.querySelector('[data-item-id="clip-${index}"] [data-current-frame]').textContent.trim() === '${expected}'`), `seek clip ${index} frame ${expected}`)
+}
+
+async function selectClip(index, keepEditorFocus = false) {
+  if (!keepEditorFocus) await evaluate(`document.activeElement?.blur(); true`)
+  await evaluate(`(() => {
+    const tile=document.querySelector('[data-item-id="clip-${index}"]'); const r=tile.getBoundingClientRect();
+    const point={bubbles:true,cancelable:true,button:0,buttons:1,clientX:r.x+40,clientY:r.y+10};
+    tile.dispatchEvent(new MouseEvent('mousedown', point));
+    document.dispatchEvent(new MouseEvent('mouseup',{...point,buttons:0}));
+    return true;
+  })()`)
+  await until(() => evaluate(`!!document.querySelector('[data-item-id="clip-${index}"]').style.boxShadow`), 'video selected')
+}
+async function press(code, key, options = {}) {
+  return evaluate(`(() => {
+    const target=document.activeElement || document.body;
+    const event=new KeyboardEvent('keydown',{bubbles:true,cancelable:true,code:${JSON.stringify(code)},key:${JSON.stringify(key)},...${JSON.stringify(options)}});
+    target.dispatchEvent(event);
+    target.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true,code:${JSON.stringify(code)},key:${JSON.stringify(key)}}));
+    return event.defaultPrevented;
+  })()`)
+}
+const frameNumbers = () => evaluate(`[0,1,2].map(i=>Number(document.querySelector('[data-item-id="clip-'+i+'"] [data-current-frame]').textContent))`)
+async function expectFrame(index, frame) {
+  await until(() => evaluate(`!document.querySelector('[data-item-id="clip-${index}"] video').seeking && Number(document.querySelector('[data-item-id="clip-${index}"] [data-current-frame]').textContent) === ${frame}`), `keyboard frame ${frame} on ${index}`)
+}
+async function typeNative(code, key, shift = false) {
+  const windowsVirtualKeyCode=code === 'Comma' ? 188 : 190;
+  await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent',{type:'keyDown',code,key,text:key,unmodifiedText:key,windowsVirtualKeyCode,modifiers:shift ? 8 : 0});
+  await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent',{type:'keyUp',code,key,windowsVirtualKeyCode});
 }
 
 async function openPrm() {
@@ -104,6 +134,96 @@ app.whenReady().then(async () => {
     const variable = await evaluate(`window.electronAPI.projectAPI.getVideoFrameInfo(${JSON.stringify(path.join(taskDir, 'variable.mp4'))})`)
     assert.equal(variable.frameCount, 20); assert.equal(variable.timestamps.length, 20); assert.ok(Math.abs(variable.timestamps[10] - 0.8) < 0.000001)
     console.log('PASS: WebM without nb_frames and variable-rate MP4 are counted using presentation timestamps')
+    // No selection means no global seeking; physical Slash remains the search key.
+    await evaluate(`window.__frameKeyEvents=[]; window.addEventListener('keydown',e=>window.__frameKeyEvents.push({code:e.code,key:e.key,target:e.target.tagName,prevented:e.defaultPrevented,trusted:e.isTrusted}),true); true`)
+    const initialFrames=await frameNumbers()
+    assert.equal(await press('Period','.'),false); assert.equal(await press('Comma',','),false)
+    assert.deepEqual(await frameNumbers(),initialFrames)
+    await selectClip(0)
+    await seek(0,0.5)
+    let current=(await frameNumbers())[0]
+    for (const [code,key,shiftKey] of [['Comma',',',false],['Comma','б',false],['Comma','<',true],['Comma','Б',true],['Period','.',false],['Period','ю',false],['Period','>',true],['Period','Ю',true]]) {
+      const others=(await frameNumbers()).slice(1)
+      const handled=await press(code,key,{shiftKey})
+      if(!handled) console.error('Frame key event trace: '+await evaluate(`JSON.stringify(window.__frameKeyEvents)`))
+      assert.equal(handled,true,JSON.stringify({code,key,shiftKey}))
+      current+=code==='Comma' ? -1 : 1
+      await expectFrame(0,current)
+      assert.deepEqual((await frameNumbers()).slice(1),others)
+    }
+    for (const modifier of ['ctrlKey','metaKey','altKey','isComposing']) {
+      assert.equal(await press('Period','.',{[modifier]:true}),false)
+      assert.equal((await frameNumbers())[0],current)
+    }
+    // Auto-repeat may arrive before decoding the previous seek completes.
+    for(let n=0;n<5;n++) await press('Period','.',{repeat:true})
+    current+=5; await expectFrame(0,current)
+    for(let i=0;i<clips.length;i++) {
+      await selectClip(i); await seek(i,0); await press('Comma',','); await expectFrame(i,1)
+      await press('Period','ю'); await expectFrame(i,2)
+      await seek(i,1); await press('Period','>',{shiftKey:true}); await expectFrame(i,clips[i].count)
+      await press('Comma','б'); await expectFrame(i,clips[i].count-1)
+    }
+    // Frame stepping pauses playing media and keeps it paused across playback-manager ticks.
+    await selectClip(0); await seek(0,0.5)
+    await evaluate(`document.querySelector('[data-item-id="clip-0"] button[aria-label="Play"]').click()`)
+    await until(() => evaluate(`!document.querySelector('[data-item-id="clip-0"] video').paused`),'selected video playing')
+    const playingTarget=await evaluate(`(() => {
+      const v=document.querySelector('[data-item-id="clip-0"] video'); const original=v.pause; let pausedAt=v.currentTime;
+      v.pause=function(){original.call(this);pausedAt=this.currentTime};
+      document.body.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,cancelable:true,code:'Period',key:'.'}));
+      v.pause=original;
+      return Math.min(${clips[0].count},Math.floor(pausedAt*${clips[0].fps}+0.000001)+2);
+    })()`)
+    await expectFrame(0,playingTarget); await delay(750)
+    assert.equal(await evaluate(`document.querySelector('[data-item-id="clip-0"] video').paused`),true)
+    await expectFrame(0,playingTarget)
+    for(let i=0;i<clips.length;i++) await seek(i,0.5)
+    await press('KeyA','a',{ctrlKey:true})
+    const groupBefore=await frameNumbers(); await press('Period','ю')
+    for(let i=0;i<clips.length;i++) await expectFrame(i,groupBefore[i]+1)
+    await press('Comma','<',{shiftKey:true})
+    for(let i=0;i<clips.length;i++) await expectFrame(i,groupBefore[i])
+    console.log('PASS: selected-only comma/period frame keys in both layouts and with Shift; repeat, frame boundaries, auto-pause and group selection at 24/25/29.97 FPS')
+
+    // Real note editing still receives punctuation/letters while a video remains selected.
+    await evaluate(`document.querySelector('[data-item-id="frame-test-note"] button[aria-label="Редактировать заметку"]').click()`)
+    await until(() => evaluate(`document.activeElement?.tagName === 'TEXTAREA'`),'note editor focused')
+    await selectClip(0,true)
+    assert.equal(await evaluate(`document.activeElement?.tagName`),'TEXTAREA')
+    const editFrames=await frameNumbers()
+    await evaluate(`(() => {const t=document.activeElement;t.setSelectionRange(t.value.length,t.value.length);return true})()`)
+    for (const [code,key,shift] of [['Comma',',',false],['Period','.',false],['Comma','б',false],['Period','ю',false],['Comma','<',true],['Period','>',true]]) await typeNative(code,key,shift)
+    assert.match(await evaluate(`document.activeElement.value`),/,.бю<>$/)
+    assert.deepEqual(await frameNumbers(),editFrames)
+    await evaluate(`document.activeElement.blur(); true`)
+    await press('Slash','.')
+    await until(() => evaluate(`!!document.querySelector('input[placeholder="Search by file name..."]')`),'existing search key')
+    await until(() => evaluate(`document.activeElement === document.querySelector('input[placeholder="Search by file name..."]')`),'search focused')
+    const searchFrames=await frameNumbers(); await typeNative('Period','ю')
+    assert.equal(await evaluate(`document.querySelector('input[placeholder="Search by file name..."]').value`),'ю')
+    assert.deepEqual(await frameNumbers(),searchFrames); await press('Escape','Escape')
+    await until(() => evaluate(`!document.querySelector('input[placeholder="Search by file name..."]')`),'search closed')
+
+    await press('KeyH','H',{shiftKey:true})
+    await until(() => evaluate(`!!document.querySelector('[data-important-hotkeys-modal]')`),'Shift+H open')
+    const helpFrames=await frameNumbers()
+    const importantText=await evaluate(`document.querySelector('[data-important-hotkeys-modal]').textContent`)
+    for(const text of [', / Б / <','. / Ю / >','Предыдущий кадр','Следующий кадр']) assert.ok(importantText.includes(text))
+    await press('Period','.'); assert.deepEqual(await frameNumbers(),helpFrames)
+    await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`)
+    fs.writeFileSync(path.join(taskDir,'frame-hotkeys-help.png'),(await win.webContents.capturePage()).toPNG())
+    await press('Escape','Escape'); await until(() => evaluate(`!document.querySelector('[data-important-hotkeys-modal]')`),'Shift+H closed')
+    await press('KeyI','i')
+    await until(() => evaluate(`!!document.getElementById('help-guide-title')`),'guide open')
+    assert.ok(await evaluate(`document.body.textContent.includes('Покадровый просмотр: выделите видеоплитку')`))
+    await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Хоткеи').click()`)
+    const guideText=await evaluate(`document.querySelector('[data-previewv-modal=true]').textContent`)
+    for(const text of [', / Б / <','. / Ю / >','Предыдущий кадр','Следующий кадр']) assert.ok(guideText.includes(text))
+    await press('Comma',','); assert.deepEqual(await frameNumbers(),helpFrames)
+    await press('Escape','Escape'); await until(() => evaluate(`!document.getElementById('help-guide-title')`),'guide closed')
+    console.log('PASS: native punctuation/Russian input in notes and search is preserved; frame keys appear in guide and Shift+H and do not seek behind modals')
+
     await openPrm()
     assert.equal(await evaluate(`document.querySelector('[role=dialog] input[type=checkbox]').checked`), true)
     fs.writeFileSync(path.join(taskDir, 'prm-checkbox.png'), (await win.webContents.capturePage()).toPNG())

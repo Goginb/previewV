@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react'
+import { VIDEO_FRAME_STEP_HOTKEYS } from '../utils/videoFrameStep'
 
 const HOTKEY_GROUPS = [
   {
@@ -27,6 +28,7 @@ const HOTKEY_GROUPS = [
     accent: 'fuchsia',
     items: [
       { keys: 'Space', action: 'Пуск или пауза видео' },
+      ...VIDEO_FRAME_STEP_HOTKEYS,
       { keys: 'F3', action: 'Сохранить кадр выбранного видео' },
       { keys: 'F4', action: 'Рисование на выбранном изображении' },
       { keys: 'H', action: 'Отразить выбранное по горизонтали' },
