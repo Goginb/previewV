@@ -6,6 +6,9 @@ import {
   beginVideoHoverAudio,
   endVideoHoverAudio,
   toggleVideoHoverAudioEnabled,
+  getVideoHoverAudioEnabled,
+  setVideoHoverAudioEnabled,
+  subscribeVideoHoverAudio,
 } from '../src/utils/videoHoverAudio'
 
 function fakeVideo(): HTMLVideoElement {
@@ -40,4 +43,23 @@ test('hover audio keeps one video audible and supports the tilde toggle', () => 
   } finally {
     videoRegistry.clear()
   }
+})
+
+test('explicit audio restore notifies controls, unmutes the hovered player and restores zero volume', () => {
+  const video = { muted: true, volume: 0 } as HTMLVideoElement
+  videoRegistry.set('audio', video)
+  let notifications = 0
+  const unsubscribe = subscribeVideoHoverAudio(() => notifications++)
+  try {
+    setVideoHoverAudioEnabled(false)
+    beginVideoHoverAudio(video)
+    assert.equal(video.muted, true)
+    setVideoHoverAudioEnabled(true)
+    assert.equal(getVideoHoverAudioEnabled(), true)
+    assert.equal(video.muted, false); assert.equal(video.volume, 1)
+    assert.equal(notifications, 2)
+    endVideoHoverAudio(video); assert.equal(video.muted, true)
+    beginVideoHoverAudio(video); assert.equal(video.muted, false)
+    unsubscribe(); setVideoHoverAudioEnabled(true); assert.equal(notifications, 2)
+  } finally { unsubscribe(); endVideoHoverAudio(video); videoRegistry.clear(); setVideoHoverAudioEnabled(true) }
 })

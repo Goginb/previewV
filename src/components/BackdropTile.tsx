@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toggleVideoHoverAudioEnabled } from '../utils/videoHoverAudio'
 import { Rnd } from 'react-rnd'
 import { createPortal } from 'react-dom'
 import { useCanvasStore } from '../store/canvasStore'
@@ -380,6 +381,19 @@ export const BackdropTile = memo(function BackdropTile({
     },
     [],
   )
+
+  const runCommonMenuShowHotkeys = useCallback(() => {
+    setCtxMenu(null)
+    window.dispatchEvent(new CustomEvent('app-show-hotkeys'))
+  }, [])
+  const runCommonMenuShowGuide = useCallback(() => {
+    setCtxMenu(null)
+    window.dispatchEvent(new CustomEvent('app-show-help'))
+  }, [])
+  const runCommonMenuToggleAudio = useCallback(() => {
+    toggleVideoHoverAudioEnabled()
+    setCtxMenu(null)
+  }, [])
 
   const runCommonMenuSettings = useCallback(() => {
     window.dispatchEvent(new CustomEvent('app-open-settings'))
@@ -1061,7 +1075,10 @@ export const BackdropTile = memo(function BackdropTile({
             onImportPrm={runCommonMenuImportPrm}
             onGenerateProxies={runCommonMenuGenerateProxies}
             onProjectAction={runCommonMenuProjectAction}
-            onSettings={runCommonMenuSettings}
+            onShowHotkeys={runCommonMenuShowHotkeys}
+              onShowGuide={runCommonMenuShowGuide}
+              onToggleHoverAudio={runCommonMenuToggleAudio}
+              onSettings={runCommonMenuSettings}
             onToggleAlwaysOnTop={runCommonMenuToggleAlwaysOnTop}
             onQuit={runCommonMenuQuit}
           />

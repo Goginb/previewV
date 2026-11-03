@@ -1,4 +1,5 @@
 import React from 'react'
+import { useVideoHoverAudioEnabled } from '../hooks/useVideoHoverAudioEnabled'
 
 export type CanvasProjectMenuAction =
   | 'open'
@@ -16,6 +17,9 @@ interface CanvasCommonMenuSectionProps {
   onImportPrm: () => void
   onGenerateProxies: () => void
   onProjectAction: (action: CanvasProjectMenuAction, path?: string) => void
+  onShowHotkeys: () => void
+  onShowGuide: () => void
+  onToggleHoverAudio: () => void
   onSettings: () => void
   onToggleAlwaysOnTop: () => void
   onQuit: () => void
@@ -29,10 +33,14 @@ export const CanvasCommonMenuSection: React.FC<CanvasCommonMenuSectionProps> = (
   onImportPrm,
   onGenerateProxies,
   onProjectAction,
+  onShowHotkeys,
+  onShowGuide,
+  onToggleHoverAudio,
   onSettings,
   onToggleAlwaysOnTop,
   onQuit,
 }) => {
+  const audioEnabled = useVideoHoverAudioEnabled()
   const [recentProjects, setRecentProjects] = React.useState<string[]>([])
 
   React.useEffect(() => {
@@ -61,6 +69,20 @@ export const CanvasCommonMenuSection: React.FC<CanvasCommonMenuSectionProps> = (
 
   return (
     <>
+      <section className="mb-1.5 rounded-lg border border-teal-500/25 bg-teal-950/10 p-1.5">
+        <button data-context-hotkeys type="button" onClick={onShowHotkeys}
+          className="flex w-full items-center justify-between gap-3 rounded px-2 py-2 text-left text-xs font-medium text-teal-200 hover:bg-teal-500/15">
+          <span>Горячие клавиши</span><span className="shrink-0 text-[10px] text-themeText-400">Shift+H</span>
+        </button>
+        <button data-context-guide type="button" onClick={onShowGuide}
+          className="flex w-full items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-xs text-themeText-200 hover:bg-themeBg-hover">
+          <span>Полная инструкция</span><span className="text-[10px] text-themeText-400">I</span>
+        </button>
+        <button data-context-audio type="button" aria-pressed={audioEnabled} onClick={onToggleHoverAudio}
+          className="mt-1 flex w-full items-center justify-between gap-2 rounded border border-white/10 px-2 py-2 text-left text-xs text-themeText-200 hover:bg-themeBg-hover">
+          <span>{audioEnabled ? '✓ Звук при наведении включён' : 'Включить звук при наведении'}</span><span className="shrink-0 text-[10px] text-themeText-400">~ / Ё</span>
+        </button>
+      </section>
       <section className="mb-1.5 rounded-lg border border-sky-500/25 bg-sky-950/20 p-1.5">
         <div className="flex items-center justify-between px-1 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-300">
           <span>File</span>

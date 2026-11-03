@@ -6,14 +6,15 @@ import { videoRegistry } from '../utils/videoRegistry'
 import { videoFrameStepRegistry } from '../utils/videoFrameStep'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
 import { collectLiveDragTargets } from '../utils/liveDragTargets'
-import { setVideoUserPausedByUser } from '../utils/videoUserPausedRegistry'
+import { setVideoUserPausedByUser, videoUserPausedIds } from '../utils/videoUserPausedRegistry'
 import { videoTileSizeFromVideo } from '../utils/tileSizing'
 import { getVideoPlaybackSuspended } from '../utils/videoGlobalPlayback'
-import { setManualPlaybackAllowedInSuspended } from '../utils/videoSuspendedManualAllowRegistry'
+import { setManualPlaybackAllowedInSuspended, isManualPlaybackAllowedInSuspended } from '../utils/videoSuspendedManualAllowRegistry'
 import type { VideoItem } from '../types'
 import { computeAttachedItemIds } from '../utils/backdrops'
-import { localPathToMediaUrl } from '../utils/projectSerializer'
-import { beginVideoHoverAudio, endVideoHoverAudio } from '../utils/videoHoverAudio'
+import { localPathToMediaUrl, mediaUrlToLocalPath } from '../utils/projectSerializer'
+import { beginVideoHoverAudio, endVideoHoverAudio, toggleVideoHoverAudioEnabled } from '../utils/videoHoverAudio'
+import { useVideoHoverAudioEnabled } from '../hooks/useVideoHoverAudioEnabled'
 import { useVideoFrameInfo } from '../hooks/useVideoFrameInfo'
 import { frameAtTime, timeForFrame } from '../utils/videoFrames'
 
@@ -100,6 +101,12 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
   const recoveryCooldownUntilRef = useRef(0)
   const recoveryTimeoutRef = useRef<number | null>(null)
   const savedTimeRef = useRef(0)
+  const audioEnabled = useVideoHoverAudioEnabled()
+  const audioHoveredRef = useRef(false)
+  const [audioHovered, setAudioHovered] = useState(false)
+  const [audioStatus, setAudioStatus] = useState<'idle' | 'checking' | 'ready' | 'no-audio' | 'error'>('idle')
+  const repairedAudioSrcRef = useRef('')
+  const restorePlayingRef = useRef(false)
   const mediaActive = (shouldLoadVideo ?? true) && !isHidden && !isFarZoomMode
   const [previewFrame, setPreviewFrame] = useState<string>()
 
@@ -147,6 +154,27 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     pushUnique(sourceSrcFromPath)
     return out
   }, [tile.proxyFilePath, tile.proxyForSourcePath, tile.sourceFilePath, tile.srcUrl])
+
+  useEffect(() => {
+    if (!audioEnabled || !audioHovered || !mediaActive || activeSrcUrl === repairedAudioSrcRef.current) return
+    const playbackPath = mediaUrlToLocalPath(activeSrcUrl)
+    if (!playbackPath) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setAudioStatus('checking')
+      try {
+        const result = await window.electronAPI?.projectAPI.prepareVideoAudio(tile.sourceFilePath || playbackPath, playbackPath)
+        if (cancelled || !result) return
+        setAudioStatus(result.status)
+        if (result.status === 'ready' && result.path) {
+          const src = localPathToMediaUrl(result.path)
+          repairedAudioSrcRef.current = src
+          if (src !== activeSrcUrl) setActiveSrcUrl(src)
+        }
+      } catch { if (!cancelled) setAudioStatus('error') }
+    }, 350)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [activeSrcUrl, audioEnabled, audioHovered, mediaActive, tile.sourceFilePath])
 
   // Smooth resize: while user drags resize handles, keep store in sync (throttled to rAF).
   const resizeRafRef = useRef<number>(0)
@@ -262,6 +290,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     if (!v) return
     const onPlay = () => {
       v.loop = true
+      if (audioHoveredRef.current) beginVideoHoverAudio(v)
       setPaused(false)
     }
     const onPause = () => {
@@ -400,11 +429,21 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
         video.currentTime = Math.min(savedTimeRef.current, end)
       }
     }
+    const restoreAudioAndPlayback = () => {
+      if (audioHoveredRef.current) beginVideoHoverAudio(video)
+      const resume = restorePlayingRef.current
+      restorePlayingRef.current = false
+      if (resume && !videoUserPausedIds.has(tile.id) &&
+          (!getVideoPlaybackSuspended() || isManualPlaybackAllowedInSuspended(tile.id))) void video.play().catch(() => {})
+    }
+    video.addEventListener('loadeddata', restoreAudioAndPlayback)
     video.addEventListener('loadedmetadata', restoreTime, { once: true })
     video.src = activeSrcUrl
     video.load()
     return () => {
       video.removeEventListener('loadedmetadata', restoreTime)
+      video.removeEventListener('loadeddata', restoreAudioAndPlayback)
+      restorePlayingRef.current = !video.paused
       savedTimeRef.current = Number.isFinite(video.currentTime) ? video.currentTime : 0
       if (video.readyState >= 2 && video.videoWidth > 0) {
         try {
@@ -423,7 +462,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
       video.removeAttribute('src')
       video.load()
     }
-  }, [activeSrcUrl, mediaActive])
+  }, [activeSrcUrl, mediaActive, tile.id])
 
   useEffect(() => {
     const v = videoRef.current
@@ -841,6 +880,18 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
         ref={rootRef}
         data-video-tile-root="true"
         data-item-id={tile.id}
+        onMouseEnter={() => {
+          audioHoveredRef.current = true
+          setAudioHovered(true)
+          const video = videoRef.current
+          if (video && mediaActive) beginVideoHoverAudio(video)
+        }}
+        onMouseLeave={() => {
+          audioHoveredRef.current = false
+          setAudioHovered(false)
+          const video = videoRef.current
+          if (video) endVideoHoverAudio(video)
+        }}
         className={[
           dragHandleClassName,
           'w-full h-full relative rounded-lg overflow-hidden shadow-2xl bg-zinc-900 border box-border',
@@ -879,14 +930,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
             top: TITLE_H,
             bottom: CONTROLS_H,
           }}
-          onMouseEnter={() => {
-            const video = videoRef.current
-            if (video && !showNavigationPreview) beginVideoHoverAudio(video)
-          }}
-          onMouseLeave={() => {
-            const video = videoRef.current
-            if (video) endVideoHoverAudio(video)
-          }}
+
         >
           {showNavigationPreview && (
             <div
@@ -1015,6 +1059,16 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
             {'>'}
           </button>
 
+          <button data-video-audio-button type="button"
+            className="shrink-0 w-7 h-7 rounded border border-white/15 text-xs text-themeText-200 hover:bg-white/10"
+            aria-pressed={audioEnabled} aria-label={audioEnabled ? 'Выключить звук' : 'Включить звук'}
+            title={!audioEnabled ? 'Включить звук при наведении (~ / Ё)' : audioStatus === 'checking' ? 'Подготовка звука…' : audioStatus === 'no-audio' ? 'В исходном ролике нет звуковой дорожки' : audioStatus === 'error' ? 'Не удалось загрузить звук. Проверьте доступ к исходному ролику' : 'Звук при наведении включён (~ / Ё)'}
+            onClick={e => { e.stopPropagation(); toggleVideoHoverAudioEnabled() }}>
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="mx-auto h-4 w-4" stroke="currentColor" strokeWidth="1.5">
+              <path d="M3 7h3l4-3v12l-4-3H3z" />
+              {audioEnabled && audioStatus !== 'no-audio' && audioStatus !== 'error' ? <path d="M13 7q3 3 0 6M15 4q6 6 0 12" /> : <path d="m13 7 5 6m0-6-5 6" />}
+            </svg>
+          </button>
           <div className="flex-1 min-w-0 relative h-full text-[10px] leading-[10px] tabular-nums select-none" style={{ color: hexToRgba(uiColorSoft, 0.9) }}>
             <span className="absolute left-0 top-0.5" data-first-frame title="Первый кадр">1</span>
             <span className="absolute right-0 top-0.5" data-last-frame title="Последний кадр">{frameInfo?.frameCount ?? '—'}</span>

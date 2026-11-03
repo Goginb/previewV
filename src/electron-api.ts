@@ -1,3 +1,4 @@
+import type { VideoAudioResult } from './utils/videoAudio'
 import type { ImageStorage } from './types'
 import type { DeserializedProject } from './types/project'
 import type { VideoFrameInfo } from './utils/videoFrames'
@@ -53,6 +54,7 @@ export interface ElectronProjectAPI {
     paths: string[]
     projectPath?: string | null
   }) => Promise<Array<{ path: string; resolved: ResolvedVideoImport }>>
+  prepareVideoAudio: (sourcePath: string, playbackPath: string) => Promise<VideoAudioResult>
   getVideoFrameInfo: (path: string) => Promise<VideoFrameInfo | null>
   inspectVideoSources: (payload: {
     paths: string[]

@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     generateVideoProxies: (payload: { paths: string[]; projectPath?: string | null }) =>
       ipcRenderer.invoke('generate-video-proxies', payload),
     getVideoFrameInfo: (path: string) => ipcRenderer.invoke('video:get-frame-info', path),
+    prepareVideoAudio: (sourcePath: string, playbackPath: string) => ipcRenderer.invoke('video:prepare-audio', { sourcePath, playbackPath }),
     inspectVideoSources: (payload: { paths: string[]; projectPath?: string | null }) =>
       ipcRenderer.invoke('inspect-video-sources', payload),
     confirmGenerateProxies: (payload: { count: number; unsavedProject: boolean }) =>

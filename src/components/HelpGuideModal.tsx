@@ -407,6 +407,18 @@ export const HelpGuideModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               </p>
             </section>
 
+            <section data-audio-help className="mt-5 rounded-xl border border-teal-500/25 bg-teal-950/10 px-4 py-4">
+              <h3 className="text-sm font-semibold text-teal-300">Как вернуть звук</h3>
+              <p className="mt-2 text-sm leading-6 text-themeText-200">
+                Нажмите правую кнопку мыши → «Включить звук при наведении» или кнопку динамика на видеоплитке.
+                Та же клавиша <b>~ / Ё</b> (под Esc) включает и выключает звук; уведомление показывает результат.
+              </p>
+              <p className="mt-2 text-xs leading-5 text-themeText-400">
+                Запустите ролик кнопкой Play или пробелом и наведите мышь на его плитку. Звучит только ролик под курсором.
+                Если дорожки нет в исходном файле, подсказка кнопки динамика сообщит об этом. Также проверьте громкость PreviewV в микшере Windows.
+              </p>
+            </section>
+
             <section className="mt-7 overflow-hidden rounded-2xl border border-cyan-500/20 bg-black/10">
               <div className="grid md:grid-cols-[1.2fr_0.8fr]">
                 <figure className="relative min-h-[300px] overflow-hidden border-b border-cyan-500/15 md:border-b-0 md:border-r">

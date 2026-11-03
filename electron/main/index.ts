@@ -19,6 +19,7 @@ import { Readable } from 'stream'
 
 import { imageTileViewSize } from '../../src/utils/tileSizing'
 import { createVideoFrameProbe } from './videoFrameProbe'
+import { createVideoAudioRepair } from './videoAudio'
 import { isSupportedNoteUrl } from '../../src/utils/noteLinks'
 import {
   deserializeProject,
@@ -597,6 +598,7 @@ function getFfprobePath(): Promise<string> {
   return ffprobePathPromise
 }
 const getVideoFrameInfo = createVideoFrameProbe(getFfprobePath)
+const prepareVideoAudio = createVideoAudioRepair(getFfmpegPath, getFfprobePath, () => join(app.getPath('userData'), 'audio-proxies'))
 
 async function renderViaFfmpegPreview(filePath: string, outputPath: string): Promise<{ width: number; height: number }> {
   const ff = await getFfmpegPath()
@@ -659,7 +661,14 @@ async function transcodeVideoProxy(filePath: string, outputPath: string): Promis
         'yuv420p',
         '-movflags',
         '+faststart',
-        '-an',
+        '-map',
+        '0:a:0?',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '160k',
+        '-ac',
+        '2',
         outputPath,
       ],
       SPAWN_OPTS,
@@ -802,7 +811,14 @@ async function transcodeProresPersistentProxy(filePath: string, outputPath: stri
         'yuv420p',
         '-movflags',
         '+faststart',
-        '-an',
+        '-map',
+        '0:a:0?',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '160k',
+        '-ac',
+        '2',
         outputPath,
       ],
       SPAWN_OPTS,
@@ -2147,6 +2163,12 @@ app.whenReady().then(() => {
   ipcMain.handle('dailies:get-years', async () => getDailiesYears())
   ipcMain.handle('dailies:get-projects', async (_e, { year }) => getDailiesProjects(year))
   ipcMain.handle('dailies:get-scenes', async (_e, { year, project, episode }) => getDailiesScenes(year, project, episode))
+
+  ipcMain.handle('video:prepare-audio', async (_event, payload) => {
+    if (typeof payload?.sourcePath !== 'string' || typeof payload?.playbackPath !== 'string' ||
+        !payload.sourcePath || !payload.playbackPath) return { status: 'error' }
+    return prepareVideoAudio(payload.sourcePath, payload.playbackPath)
+  })
 
   ipcMain.handle('video:get-frame-info', async (_event, filePath: unknown) => {
     return typeof filePath === 'string' ? getVideoFrameInfo(filePath) : null

@@ -868,6 +868,19 @@ export const Canvas: React.FC = () => {
     [],
   )
 
+  const runCommonMenuShowHotkeys = useCallback(() => {
+    setCtxMenu(null)
+    window.dispatchEvent(new CustomEvent('app-show-hotkeys'))
+  }, [])
+  const runCommonMenuShowGuide = useCallback(() => {
+    setCtxMenu(null)
+    window.dispatchEvent(new CustomEvent('app-show-help'))
+  }, [])
+  const runCommonMenuToggleAudio = useCallback(() => {
+    toggleVideoHoverAudioEnabled()
+    setCtxMenu(null)
+  }, [])
+
   const runCommonMenuSettings = useCallback(() => {
     window.dispatchEvent(new CustomEvent('app-open-settings'))
     setCtxMenu(null)
@@ -1228,7 +1241,7 @@ export const Canvas: React.FC = () => {
         return
       }
 
-      if (e.code === 'Backquote' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e)) {
+      if (e.code === 'Backquote' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e)) {
         e.preventDefault()
         toggleVideoHoverAudioEnabled()
         return
@@ -2525,6 +2538,9 @@ export const Canvas: React.FC = () => {
               onImportPrm={runCommonMenuImportPrm}
               onGenerateProxies={runCommonMenuGenerateProxies}
               onProjectAction={runCommonMenuProjectAction}
+              onShowHotkeys={runCommonMenuShowHotkeys}
+              onShowGuide={runCommonMenuShowGuide}
+              onToggleHoverAudio={runCommonMenuToggleAudio}
               onSettings={runCommonMenuSettings}
               onToggleAlwaysOnTop={runCommonMenuToggleAlwaysOnTop}
               onQuit={runCommonMenuQuit}

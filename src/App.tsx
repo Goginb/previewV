@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { VideoAudioNotice } from './components/VideoAudioNotice'
 import { Canvas } from './components/Canvas'
 import { HelpGuideModal } from './components/HelpGuideModal'
 import { ImportantHotkeysModal } from './components/ImportantHotkeysModal'
@@ -181,8 +182,10 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const onHelp = () => setHelpOpen(true)
+    const onHotkeys = () => setImportantHotkeysOpen(true)
     window.addEventListener('app-show-help', onHelp)
-    return () => window.removeEventListener('app-show-help', onHelp)
+    window.addEventListener('app-show-hotkeys', onHotkeys)
+    return () => { window.removeEventListener('app-show-help', onHelp); window.removeEventListener('app-show-hotkeys', onHotkeys) }
   }, [])
 
   useEffect(() => {
@@ -506,6 +509,7 @@ const App: React.FC = () => {
         </filter>
       </svg>
       <ProjectLoadingOverlay />
+      <VideoAudioNotice />
       {helpOpen && <HelpGuideModal onClose={() => setHelpOpen(false)} />}
       {importantHotkeysOpen && (
         <ImportantHotkeysModal onClose={() => setImportantHotkeysOpen(false)} />
