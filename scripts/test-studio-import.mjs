@@ -27,7 +27,7 @@ function scene(project, episode, name) {
 }
 scene('Film', '', 'JMP'); scene('Show', 'ep_15', 'NRV'); scene('Show', 'ep_15', 'TTL'); scene('Show', 'ep_16', 'NRV')
 app.setPath('userData', path.join(dir, 'profile-' + Date.now()))
-const scans = [], briefPaths = [], choices = ['include', 'skip']
+const scans = [], briefPaths = []
 const handlers = {
   'dailies:get-years': async () => ['2026'], 'prm:get-years': async () => ['2026'],
   'dailies:get-projects': async () => ['Film', 'Show'], 'prm:get-projects': async () => ['Film', 'Show'],
@@ -37,7 +37,6 @@ const handlers = {
   },
   'scan-dailies': async (_event, payload) => { const files = await scanDailiesFolder(payload, root); scans.push({ kind: 'dailies', payload, files }); return files },
   'scan-prm': async (_event, payload) => { const files = await scanPrmFolder(payload, root); scans.push({ kind: 'prm', payload, files }); return files },
-  'prm:confirm-brief-import': async () => choices.shift() ?? 'skip',
   'prm:import-briefs': async (_event, payload) => importPrmBriefs(payload, async () => async (sql, ...params) => {
     if (sql.includes('getTaskID_byURL')) { briefPaths.push(params[0]); return [[10]] }
     if (sql.includes('taskQuery_11')) { const row = []; row[1] = 123; row[4] = 'NRV_0010'; row[24] = 456; return [row] }
@@ -114,6 +113,7 @@ app.whenReady().then(async () => {
     await importMedia(3); assert.equal(scans[2].payload.episode, undefined)
     await open('prm'); await select('project', 'Film'); await ready()
     assert.equal(await value('episode'), undefined); await importMedia(4); assert.equal(scans[3].payload.episode, undefined)
+    assert.deepEqual(briefPaths, ['/Show/episodes/ep_15/NRV', '/Film/episodes/JMP'])
     for (const scan of scans) { assert.equal(scan.payload.lastVersionOnly, true); assert.equal(scan.files.length, 1) }
     assert.equal(await evaluate(`(window.__testAlerts || []).length`), 0)
     console.log('PASS: switching to a film removes episode controls automatically; dailies/PRM use direct scene paths; defaults and real video imports preserved')

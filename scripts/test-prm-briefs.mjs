@@ -19,7 +19,8 @@ const projectPath = path.join(dir, 'briefs.previewv')
 const original = { version: 2, items: [], viewport: { x: 0, y: 0, scale: 1 }, meta: { createdAt: '2026-10-14T10:00:00Z', updatedAt: '2026-10-14T10:00:00Z' } }
 fs.writeFileSync(projectPath, JSON.stringify(original)); process.argv.push(projectPath)
 app.setPath('userData', path.join(dir, 'profile-' + Date.now()))
-let queryCount = 0, imports = 0, saveCount = 0, offline = false
+let queryCount = 0, imports = 0, saveCount = 0, offline = false, failIpc = false
+const requests = []
 const query = async sql => {
   queryCount++
   if (offline) throw Error('offline')
@@ -32,14 +33,18 @@ const handlers = {
   'studio:get-import-layout': async () => ({ scenes: ['TEST'], episodes: [] }),
   'prm:get-years': async () => ['2026'], 'prm:get-projects': async () => ['Test'], 'prm:get-scenes': async () => ['TEST'],
   'scan-prm': async (_event, payload) => scanPrmDirectory(root, payload.lastVersionOnly),
-  'prm:import-briefs': async (_event, payload) => { imports++; return importPrmBriefs(payload, async () => query) },
+  'prm:import-briefs': async (_event, payload) => {
+    imports++; requests.push(payload)
+    if (failIpc) throw Error('Simulated IPC failure')
+    return importPrmBriefs(payload, async () => query)
+  },
 }
 const register = ipcMain.handle.bind(ipcMain)
 ipcMain.handle = (channel, handler) => register(channel, handlers[channel] || (channel === 'save-project' ? async (...args) => { const result = await handler(...args); saveCount++; return result } : handler))
-const choices = [1, 2, 0], prompts = []
+const prompts = []
 dialog.showMessageBox = async (_win, options) => {
-  if (options.message?.startsWith('Загрузить ТЗ')) { prompts.push(options); return { response: choices.shift() ?? 1, checkboxChecked: false } }
   if (options.message === 'Save changes to the project?') return { response: 1, checkboxChecked: false }
+  prompts.push(options)
   throw Error('Unexpected dialog: ' + options.message)
 }
 const opened = []; shell.openExternal = async url => { opened.push(url) }
@@ -53,15 +58,18 @@ const packaged = process.argv.includes('--packaged')
 if (packaged) Object.defineProperty(process, 'resourcesPath', { value: path.join(repo, 'release/win-unpacked/resources') })
 await import(pathToFileURL(path.join(repo, packaged ? 'release/win-unpacked/resources/app.asar/out/main/index.js' : 'out/main/index.js')).href)
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
-const evaluate = code => win.webContents.executeJavaScript(code, true)
+const evaluate = code => win.webContents.executeJavaScript(code, true).catch(error => { console.error('Failed renderer check:', code); throw error })
 async function until(check, label) { const deadline = Date.now() + 15000; while (Date.now() < deadline) { if (await check()) return; await delay(40) } throw Error('Timed out: ' + label) }
-async function openPrm() {
+async function openPrm({ start = true, allVersions = false } = {}) {
   await evaluate(`document.getElementById('previewv-canvas-root').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 450 }))`)
   await until(() => evaluate(`!![...document.querySelectorAll('button')].find(b => b.textContent.replace(/\\s/g, '') === 'ImportPRM')`), 'PRM menu')
   await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.replace(/\\s/g, '') === 'ImportPRM').click()`)
   await until(() => evaluate(`!!document.querySelector('[role=dialog] input[type=checkbox]')`), 'PRM modal')
   await until(() => evaluate(`![...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Импортировать').disabled`), 'import enabled')
-  await evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Импортировать').click()`)
+  assert.match(await evaluate(`document.querySelector('[data-prm-auto-briefs]').textContent`), /автоматически/)
+  assert.equal(await evaluate(`document.querySelector('[role=dialog] input[type=checkbox]').checked`), true)
+  if (allVersions) await evaluate(`document.querySelector('[role=dialog] input[type=checkbox]').click()`)
+  if (start) await evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Импортировать').click()`)
 }
 async function save() {
   const before = saveCount
@@ -79,20 +87,24 @@ app.whenReady().then(async () => {
   try {
     await until(() => win && evaluate(`!!document.getElementById('previewv-canvas-root')`), 'canvas')
     await delay(250)
-    await openPrm(); await until(() => evaluate(`!document.querySelector('[aria-modal=true]')`), 'skip import completed')
-    let saved = await save(); assert.equal(saved.items.length, 5); assert.ok(saved.items.every(i => !i.cerebroBrief))
-    assert.equal(imports, 0); assert.equal(queryCount, 0)
-    await openPrm(); await until(async () => prompts.length === 2 && evaluate(`!![...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Импортировать' && !b.disabled)`), 'cancel completed')
-    assert.equal(imports, 0); assert.equal(queryCount, 0)
+    await openPrm({ start: false })
     await evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === 'Отмена').click()`)
-    saved = await save(); assert.equal(saved.items.length, 5)
-    await openPrm(); await until(() => evaluate(`!document.querySelector('[aria-modal=true]')`), 'brief import completed')
-    saved = await save(); assert.equal(saved.items.length, 10); assert.equal(imports, 1); assert.equal(queryCount, 4)
-    assert.equal(prompts.length, 3); assert.ok(prompts.every(p => p.defaultId === 1 && p.cancelId === 2 && p.buttons[1] === 'Только ПРМ'))
-    const imported = saved.items.filter(i => i.cerebroBrief)
-    assert.equal(imported.length, 5); assert.ok(imported.some(i => i.type === 'image' && i.cerebroBrief.status === 'ready'))
+    let saved = await save(); assert.equal(saved.items.length, 0)
+    assert.equal(imports, 0); assert.equal(queryCount, 0)
+    await openPrm(); await until(() => evaluate(`!document.querySelector('[aria-modal=true]')`), 'automatic latest brief import completed')
+    saved = await save(); assert.equal(saved.items.length, 5); assert.equal(imports, 1); assert.equal(queryCount, 4)
+    const imported = saved.items
+    assert.ok(imported.every(i => i.cerebroBrief)); assert.ok(imported.some(i => i.type === 'image' && i.cerebroBrief.status === 'ready'))
     assert.ok(imported.some(i => i.cerebroBrief.status === 'empty')); assert.ok(imported.some(i => i.cerebroBrief.status === 'not-found'))
-    console.log('PASS: native choice includes/skips/cancels import; skip/cancel make zero Cerebro calls; versions/images share cached definition')
+    await openPrm({ allVersions: true }); await until(() => evaluate(`!document.querySelector('[aria-modal=true]')`), 'automatic all versions brief import completed')
+    saved = await save(); assert.equal(saved.items.length, 11); assert.equal(imports, 2); assert.equal(queryCount, 8)
+    assert.equal(prompts.length, 0); assert.deepEqual(requests.map(r => r.fileNames.length), [5, 6])
+    const allVersions = saved.items.slice(5)
+    assert.ok(allVersions.every(i => i.cerebroBrief))
+    const sameShot = allVersions.filter(i => i.cerebroBrief.shot === 'TEST_0010')
+    assert.ok(sameShot.length >= 3)
+    assert.ok(sameShot.every(i => JSON.stringify(i.cerebroBrief) === JSON.stringify(sameShot[0].cerebroBrief)))
+    console.log('PASS: latest/all PRM versions and images fetch briefs automatically with no confirmation; ready/empty/missing states and shared definitions preserved; cancelling before import makes zero calls')
     // Arrange only the test copy, then reopen it offline through the real project-open flow.
     offline = true
     saved.items = imported.map((item, i) => ({ ...item, x: 30 + (i % 4) * 240, y: 130 + Math.floor(i / 4) * 240, width: 210, height: 195, aspectApplied: true }))
@@ -109,7 +121,11 @@ app.whenReady().then(async () => {
     await evaluate(`document.querySelector('[data-prm-brief-text]').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, shiftKey: true, buttons: 1 }))`)
     assert.equal(await visible(), true)
     fs.writeFileSync(path.join(dir, 'brief-popup.png'), (await win.webContents.capturePage()).toPNG())
-    await evaluate(`document.querySelector('[data-prm-brief-popup] button').click()`)
+    // Complete the simulated text selection before clicking the source link.
+    await evaluate(`window.dispatchEvent(new PointerEvent('pointerup', { buttons: 0, shiftKey: true })); true`)
+    await hover(ready.id, true); await until(visible, 'source link popup')
+    const linkClick = await evaluate(`(() => { try { const button = document.querySelector('[data-prm-brief-popup] button'); if (!button) return 'Link missing'; button.click(); return 'clicked' } catch (error) { return error.message } })()`)
+    assert.equal(linkClick, 'clicked')
     await until(async () => opened.length === 1, 'Cerebro source link'); assert.equal(opened[0], 'cerebro:/Test/episodes/TEST/TEST_0010?tid=1&pid=456')
     await release()
     const image = imported.find(i => i.type === 'image'); await hover(image.id, true); await until(visible, 'image brief'); await release()
@@ -137,9 +153,21 @@ app.whenReady().then(async () => {
     await evaluate(`document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,button:0,buttons:0})); window.dispatchEvent(new PointerEvent('pointerup',{buttons:0})); true`)
     const dragAfter = await evaluate(`(() => { const r=document.querySelector('[data-item-id="${ready.id}"]').getBoundingClientRect(); return {x:r.x,y:r.y} })()`)
     assert.ok(Math.abs(dragAfter.x - dragBefore.x) > 20 || Math.abs(dragAfter.y - dragBefore.y) > 20, 'tile can still be dragged')
-    assert.equal(imports, 1); assert.equal(queryCount, 4)
+    assert.equal(imports, 2); assert.equal(queryCount, 8)
     assert.equal(await evaluate(`(window.__testAlerts || []).length`), 0)
     console.log('PASS: Shift held/pressed, release, leave, blur and drag suppression; ready/empty/missing/image popups; saved project works offline with zero extra queries')
+    await openPrm(); await until(() => evaluate(`!document.querySelector('[aria-modal=true]')`), 'offline import completed without interruption')
+    saved = await save(); assert.equal(saved.items.length, 10); assert.equal(imports, 3); assert.equal(queryCount, 9)
+    const failed = saved.items.slice(5)
+    assert.ok(failed.every(i => i.cerebroBrief?.status === 'error'))
+    await hover(failed[0].id, true); await until(visible, 'offline error popup')
+    assert.match(await evaluate(`document.querySelector('[data-prm-brief-text]').textContent`), /Не удалось загрузить ТЗ/); await release()
+    failIpc = true
+    await openPrm(); await until(() => evaluate(`!document.querySelector('[aria-modal=true]')`), 'IPC failure does not prevent media import')
+    saved = await save(); assert.equal(saved.items.length, 15); assert.equal(imports, 4); assert.equal(queryCount, 9)
+    assert.ok(saved.items.slice(10).every(i => i.cerebroBrief?.status === 'error'))
+    assert.equal(await evaluate(`(window.__testAlerts || []).length`), 0); assert.equal(prompts.length, 0)
+    console.log('PASS: offline Cerebro and a rejected IPC call still import all PRM without blocking dialogs; Shift popup reports unavailable briefs')
     clearTimeout(timeout); app.exit(0)
   } catch (error) {
     console.error(error)

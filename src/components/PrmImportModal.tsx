@@ -48,18 +48,22 @@ export const PrmImportModal: React.FC = () => {
         return
       }
 
-      const choice = await api.confirmPrmBriefImport({ count: paths.length })
-      if (choice === 'cancel') return
+      setLoadingLabel('Загрузка ТЗ…')
+      const fileNames = paths.map(p => p.split(/[/\\]/).pop() || '')
       let briefs: Record<string, CerebroBrief> = {}
-      if (choice === 'include') {
-        setLoadingLabel('Загрузка ТЗ…')
+      try {
         const result = await api.importPrmBriefs({
           project: prmProject, scene: prmScene,
           ...(prmEpisode ? { episode: prmEpisode } : {}),
-          fileNames: paths.map(p => p.split(/[/\\]/).pop() || ''),
+          fileNames,
         })
         briefs = result.briefs
-        if (result.warning) alert(result.warning)
+      } catch {
+        // Briefs are optional: an IPC failure must not prevent media import.
+        const importedAt = new Date().toISOString()
+        for (const fileName of fileNames) {
+          briefs[fileName] = { status: 'error', shot: fileName, text: '', importedAt }
+        }
       }
       setLoadingLabel('Импорт…')
       const state = useCanvasStore.getState()
@@ -197,6 +201,10 @@ export const PrmImportModal: React.FC = () => {
             Когда включено, импортируется последняя версия каждого ролика. Снимите флажок, чтобы импортировать все версии.
           </p>
         </section>
+
+        <p data-prm-auto-briefs className="mb-4 text-xs text-themeText-400">
+          ТЗ из Cerebro загружается автоматически, если доступно. Просмотр — Shift + наведение на плитку.
+        </p>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-[var(--theme-divider)]">
           <button

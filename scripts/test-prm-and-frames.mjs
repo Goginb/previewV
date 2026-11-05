@@ -31,7 +31,7 @@ for (const name of ['ARN_1420_prm_rec709.mov', 'ARN_1420_prm_v010_rec709.mov', '
 const scans = []
 const handlers = {
   'studio:get-import-layout': async () => ({ scenes: ['Scene'], episodes: [] }),
-  'prm:confirm-brief-import': async () => 'skip',
+  'prm:import-briefs': async () => ({ briefs: {} }),
   'prm:get-years': async () => ['2026'], 'prm:get-projects': async () => ['LocalTest'], 'prm:get-scenes': async () => ['Scene'],
   'scan-prm': async (_event, payload) => { const result = await scanPrmDirectory(prmRoot, payload.lastVersionOnly); scans.push({ payload, result }); return result },
 }

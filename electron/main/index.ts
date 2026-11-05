@@ -2178,17 +2178,6 @@ app.whenReady().then(() => {
     return await scanPrmFolder(payload)
   })
 
-  ipcMain.handle('prm:confirm-brief-import', async (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender)
-    if (!win) return 'cancel'
-    const { response } = await dialog.showMessageBox(win, {
-      type: 'question', title: 'Импорт ПРМ',
-      message: 'Загрузить ТЗ из Cerebro для этих ПРМ?',
-      detail: 'ТЗ будет видно при наведении на плитку с зажатым Shift и сохранится в проекте. Для загрузки откройте Cerebro и войдите в аккаунт. Импорт с ТЗ займёт немного больше времени.',
-      buttons: ['Загрузить ТЗ', 'Только ПРМ', 'Отмена'], defaultId: 1, cancelId: 2,
-    })
-    return (['include', 'skip', 'cancel'] as const)[response] ?? 'cancel'
-  })
   ipcMain.handle('prm:import-briefs', async (_event, payload) => importPrmBriefs(payload))
 
   ipcMain.handle('prm:get-years', async () => getPrmYears())

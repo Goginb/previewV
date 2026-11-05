@@ -59,7 +59,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getDailiesScenes: (year: string, project: string, episode?: string) => ipcRenderer.invoke('dailies:get-scenes', { year, project, episode }),
     scanPrm: (payload: { year: string; project: string; episode?: string; scene: string; priorities: string[]; lastVersionOnly?: boolean }) =>
       ipcRenderer.invoke('scan-prm', payload),
-    confirmPrmBriefImport: (payload: { count: number }) => ipcRenderer.invoke('prm:confirm-brief-import', payload),
     importPrmBriefs: (payload: { project: string; episode?: string; scene: string; fileNames: string[] }) => ipcRenderer.invoke('prm:import-briefs', payload),
     getPrmYears: () => ipcRenderer.invoke('prm:get-years'),
     getPrmProjects: (year: string) => ipcRenderer.invoke('prm:get-projects', { year }),

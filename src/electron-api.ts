@@ -86,7 +86,6 @@ export interface ElectronProjectAPI {
     priorities: string[]
     lastVersionOnly?: boolean
   }) => Promise<string[]>
-  confirmPrmBriefImport: (payload: { count: number }) => Promise<'include' | 'skip' | 'cancel'>
   importPrmBriefs: (payload: PrmBriefRequest) => Promise<PrmBriefResult>
   getPrmYears: () => Promise<string[]>
   getPrmProjects: (year: string) => Promise<string[]>
