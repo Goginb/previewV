@@ -1,14 +1,17 @@
+import type { ReleaseNoticeInfo } from './utils/releaseNotes'
 import type { VideoAudioResult } from './utils/videoAudio'
 import type { ImageStorage } from './types'
 import type { DeserializedProject } from './types/project'
 import type { VideoFrameInfo } from './utils/videoFrames'
 import type { PrmBriefRequest, PrmBriefResult } from './utils/cerebroBrief'
-import type { StudioImportLayout } from './utils/studioImportPath'
+import type { StudioImportKind, StudioImportLayout } from './utils/studioImportPath'
 
 /** Window-level helpers from main (always-on-top, etc.). */
 export interface ElectronWindowAPI {
   openExternalLink: (url: string) => Promise<boolean>
   getRuntimeInfo: () => Promise<AppRuntimeInfo>
+  getReleaseNoticeInfo: () => Promise<ReleaseNoticeInfo>
+  acknowledgeReleaseNotice: () => Promise<void>
   getAlwaysOnTop: () => Promise<boolean>
   getFullscreen: () => Promise<boolean>
   setFullscreen: (enabled: boolean) => Promise<void>
@@ -66,7 +69,7 @@ export interface ElectronProjectAPI {
   duplicateMediaImportDialog: (payload: {
     count: number
   }) => Promise<'add' | 'skip' | 'cancel'>
-  getStudioImportLayout: (year: string, project: string) => Promise<StudioImportLayout>
+  getStudioImportLayout: (year: string, project: string, kind?: StudioImportKind) => Promise<StudioImportLayout>
   scanDailies: (payload: {
     year: string
     project: string

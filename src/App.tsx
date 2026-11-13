@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { VideoAudioNotice } from './components/VideoAudioNotice'
+import { WhatsNew } from './components/WhatsNew'
 import { Canvas } from './components/Canvas'
 import { HelpGuideModal } from './components/HelpGuideModal'
 import { ImportantHotkeysModal } from './components/ImportantHotkeysModal'
@@ -510,6 +511,7 @@ const App: React.FC = () => {
       </svg>
       <ProjectLoadingOverlay />
       <VideoAudioNotice />
+      <WhatsNew />
       {helpOpen && <HelpGuideModal onClose={() => setHelpOpen(false)} />}
       {importantHotkeysOpen && (
         <ImportantHotkeysModal onClose={() => setImportantHotkeysOpen(false)} />

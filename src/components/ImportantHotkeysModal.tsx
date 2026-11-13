@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react'
 import { VIDEO_FRAME_STEP_HOTKEYS } from '../utils/videoFrameStep'
+import { VIDEO_RATE_HOTKEY } from '../utils/videoPlaybackRate'
+import { TILE_SELECTION_HOTKEYS } from '../utils/tileSelection'
 
 const HOTKEY_GROUPS = [
   {
@@ -19,6 +21,7 @@ const HOTKEY_GROUPS = [
       { keys: 'L', action: 'Разложить медиа в ряд' },
       { keys: 'Backspace', action: 'Упорядочить видео по имени' },
       { keys: '\\', action: 'Выровнять плитки по сетке' },
+      ...TILE_SELECTION_HOTKEYS,
       { keys: 'B', action: 'Создать backdrop' },
       { keys: 'N', action: 'Создать заметку' },
     ],
@@ -29,6 +32,7 @@ const HOTKEY_GROUPS = [
     items: [
       { keys: 'Space', action: 'Пуск или пауза видео' },
       ...VIDEO_FRAME_STEP_HOTKEYS,
+      VIDEO_RATE_HOTKEY,
       { keys: 'F3', action: 'Сохранить кадр выбранного видео' },
       { keys: 'F4', action: 'Рисование на выбранном изображении' },
       { keys: 'H', action: 'Отразить выбранное по горизонтали' },

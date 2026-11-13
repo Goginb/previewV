@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   windowAPI: {
     openExternalLink: (url: string) => ipcRenderer.invoke('note:open-external-link', url),
     getRuntimeInfo: () => ipcRenderer.invoke('app:get-runtime-info'),
+    getReleaseNoticeInfo: () => ipcRenderer.invoke('app:get-release-notice'),
+    acknowledgeReleaseNotice: () => ipcRenderer.invoke('app:acknowledge-release-notice'),
     getAlwaysOnTop: () => ipcRenderer.invoke('window:get-always-on-top'),
     getFullscreen: () => ipcRenderer.invoke('window:get-fullscreen'),
     setFullscreen: (enabled: boolean) => ipcRenderer.invoke('window:set-fullscreen', enabled),
@@ -51,7 +53,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('enumerate-folder-media', folderPath),
     duplicateMediaImportDialog: (payload: { count: number }) =>
       ipcRenderer.invoke('duplicate-media-import-dialog', payload),
-    getStudioImportLayout: (year: string, project: string) => ipcRenderer.invoke('studio:get-import-layout', { year, project }),
+    getStudioImportLayout: (year: string, project: string, kind?: 'prm' | 'dailies') => ipcRenderer.invoke('studio:get-import-layout', { year, project, kind }),
     scanDailies: (payload: { year: string; project: string; episode?: string; scene: string; priorities: string[] }) =>
       ipcRenderer.invoke('scan-dailies', payload),
     getDailiesYears: () => ipcRenderer.invoke('dailies:get-years'),

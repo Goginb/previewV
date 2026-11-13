@@ -28,12 +28,13 @@ function scene(project, episode, name) {
 scene('Film', '', 'JMP'); scene('Show', 'ep_15', 'NRV'); scene('Show', 'ep_15', 'TTL'); scene('Show', 'ep_16', 'NRV')
 app.setPath('userData', path.join(dir, 'profile-' + Date.now()))
 const scans = [], briefPaths = []
+let hideFilmFromList = false
 const handlers = {
   'dailies:get-years': async () => ['2026'], 'prm:get-years': async () => ['2026'],
-  'dailies:get-projects': async () => ['Film', 'Show'], 'prm:get-projects': async () => ['Film', 'Show'],
-  'studio:get-import-layout': async (_event, { year, project }) => {
+  'dailies:get-projects': async () => ['Film', 'Show'], 'prm:get-projects': async () => hideFilmFromList ? ['Show'] : ['Film', 'Show'],
+  'studio:get-import-layout': async (_event, { year, project, kind }) => {
     await new Promise(resolve => setTimeout(resolve, project === 'Film' ? 250 : 20))
-    return getStudioImportLayout(year, project, root)
+    return getStudioImportLayout(year, project, root, kind)
   },
   'scan-dailies': async (_event, payload) => { const files = await scanDailiesFolder(payload, root); scans.push({ kind: 'dailies', payload, files }); return files },
   'scan-prm': async (_event, payload) => { const files = await scanPrmFolder(payload, root); scans.push({ kind: 'prm', payload, files }); return files },
@@ -111,12 +112,30 @@ app.whenReady().then(async () => {
     assert.match(await evaluate(`document.querySelector('[data-studio-path-preview]').textContent`), /episodes\\JMP\\_dailies/)
     fs.writeFileSync(path.join(dir, 'film-dailies.png'), (await win.webContents.capturePage()).toPNG())
     await importMedia(3); assert.equal(scans[2].payload.episode, undefined)
-    await open('prm'); await select('project', 'Film'); await ready()
+    const pastePath = async value => {
+      await evaluate(`(() => {
+        const input = document.querySelector('[data-prm-studio-path]')
+        input.closest('details').open = true
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)})
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        return true
+      })()`)
+      await evaluate(`document.querySelector('[data-prm-apply-path]').click()`)
+    }
+    hideFilmFromList = true
+    await open('prm')
+    await pastePath('Z:/_Projects/2026/Film/episodes/JMP/_prm'); await ready()
+    assert.equal(await value('project'), 'Film')
+    assert.equal(await value('scene'), 'JMP')
+    await pastePath('Z:/_Projects/2026/Film/episodes/does-not-exist/_prm')
+    await until(() => evaluate(`document.querySelector('[role=alert]')?.textContent.includes('не найдена сцена')`), 'invalid path')
+    assert.equal(await evaluate(`[...document.querySelectorAll('[aria-modal=true] button')].find(b => b.textContent.trim() === 'Импортировать').disabled`), true)
+    await pastePath('Z:/_Projects/2026/Film'); await ready()
     assert.equal(await value('episode'), undefined); await importMedia(4); assert.equal(scans[3].payload.episode, undefined)
     assert.deepEqual(briefPaths, ['/Show/episodes/ep_15/NRV', '/Film/episodes/JMP'])
     for (const scan of scans) { assert.equal(scan.payload.lastVersionOnly, true); assert.equal(scan.files.length, 1) }
     assert.equal(await evaluate(`(window.__testAlerts || []).length`), 0)
-    console.log('PASS: switching to a film removes episode controls automatically; dailies/PRM use direct scene paths; defaults and real video imports preserved')
+    console.log('PASS: switching to a film removes episode controls automatically; pasted PRM paths work even when the project is missing from the list, wrong scenes stop import, and defaults are preserved')
     clearTimeout(timeout); app.exit(0)
   } catch (error) {
     console.error(error)

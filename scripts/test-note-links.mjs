@@ -137,14 +137,16 @@ app.whenReady().then(async () => {
   console.log('PASS: text click and edit button, text selection/replacement, Escape/blur restore clickable links')
 
   const beforeDrag = await geometry()
-  const root = await point('[data-item-id="link-note"]')
-  const headerPoint = { x: root.x, y: Math.round(beforeDrag.y + 12) }
-  await mouse('mousePressed', headerPoint)
-  for (let i = 1; i <= 5; i++) {
-    await mouse('mouseMoved', { x: headerPoint.x + i * 12, y: headerPoint.y + i * 8 })
-    await pause(20)
-  }
-  await mouse('mouseReleased', { x: headerPoint.x + 60, y: headerPoint.y + 40 })
+  // Dispatch the drag in one renderer turn so real desktop mouse moves cannot affect it.
+  await evaluate(`(() => {
+    const header = document.querySelector('[data-item-id="link-note"] .cursor-grab')
+    const r = header.getBoundingClientRect()
+    const point = { bubbles: true, cancelable: true, button: 0, clientX: r.x + 90, clientY: r.y + 12 }
+    header.dispatchEvent(new MouseEvent('mousedown', { ...point, buttons: 1 }))
+    const end = { ...point, clientX: point.clientX + 60, clientY: point.clientY + 40 }
+    document.dispatchEvent(new MouseEvent('mousemove', { ...end, buttons: 1 }))
+    setTimeout(() => document.dispatchEvent(new MouseEvent('mouseup', { ...end, buttons: 0 })), 0)
+  })()`)
   await pause()
   const afterDrag = await geometry()
   assert.equal(Math.round(afterDrag.x - beforeDrag.x), 60)

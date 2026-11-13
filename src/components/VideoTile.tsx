@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Rnd } from 'react-rnd'
 import { useCanvasStore } from '../store/canvasStore'
+import { tileSelectionMode } from '../utils/tileSelection'
 import { useVideoColorStore } from '../store/videoColorStore'
 import { videoRegistry } from '../utils/videoRegistry'
 import { videoFrameStepRegistry } from '../utils/videoFrameStep'
@@ -121,9 +122,10 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
   const updateItem = useCanvasStore((s) => s.updateItem)
   const updateItemsBatch = useCanvasStore((s) => s.updateItemsBatch)
   const selectOne = useCanvasStore((s) => s.selectOne)
-  const toggleSelect = useCanvasStore((s) => s.toggleSelect)
+  const applySelection = useCanvasStore((s) => s.applySelection)
   const selectedIds = useCanvasStore((s) => s.selectedIds)
   const canvasLocked = useCanvasStore((s) => s.canvasLocked)
+  const playbackRate = useCanvasStore(s => s.videoPlaybackRates.get(tile.id) ?? 1)
   const brightness = useVideoColorStore((s) => s.brightness)
   const gamma = useVideoColorStore((s) => s.gamma)
   const suppressClickUntilRef = useRef(0)
@@ -419,6 +421,13 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
       requestAnimationFrame(run)
     }
   }, [syncFromVideo])
+
+  useLayoutEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    video.defaultPlaybackRate = playbackRate
+    video.playbackRate = playbackRate
+  }, [playbackRate])
 
   useLayoutEffect(() => {
     const video = videoRef.current
@@ -724,14 +733,14 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
   const headerBackground = `linear-gradient(180deg, ${hexToRgba(uiColor, 0.28)}, rgba(20, 24, 36, 0.92))`
   const controlsBackground = `linear-gradient(180deg, rgba(10, 14, 24, 0.97), ${hexToRgba(uiColor, 0.20)})`
   const previewBackground = `radial-gradient(circle at 50% 35%, ${hexToRgba(uiColor, 0.20)}, rgba(8, 10, 18, 0.96) 72%)`
-  const handleSelect = useCallback((e: React.MouseEvent<HTMLElement>) => {
+  const handleSelect = useCallback((e: Pick<MouseEvent, 'button' | 'shiftKey' | 'ctrlKey' | 'metaKey'>) => {
     if (e.button !== 0) return
-    if (e.ctrlKey || e.metaKey) toggleSelect(tile.id)
+    const mode = tileSelectionMode(e)
+    if (mode !== 'replace') applySelection([tile.id], mode)
     else if (!(isSelected && selectedIds.length > 1)) selectOne(tile.id)
-  }, [isSelected, selectOne, selectedIds.length, tile.id, toggleSelect])
+  }, [isSelected, selectOne, selectedIds.length, tile.id, applySelection])
   const handleClickSelection = useCallback((e: React.MouseEvent<HTMLElement>) => {
-    if (e.ctrlKey || e.metaKey) return
-    if (Date.now() < suppressClickUntilRef.current) return
+    if (tileSelectionMode(e) !== 'replace' || Date.now() < suppressClickUntilRef.current) return
     if (isSelected && selectedIds.length > 1) {
       selectOne(tile.id)
     }
@@ -748,7 +757,8 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
       minHeight={TITLE_H + 80 + CONTROLS_H}
       cancel=".video-no-drag, .video-controls, button, [role='slider']"
       disableDragging={interactionLocked}
-      onDragStart={() => {
+      onDragStart={(e) => {
+        if ('shiftKey' in e && tileSelectionMode(e) !== 'replace') return false
         window.dispatchEvent(new CustomEvent('canvas-history-action'))
         const state = useCanvasStore.getState()
         if (!isSelected || state.selectedIds.length <= 1) {
@@ -867,8 +877,9 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
       dragHandleClassName={dragHandleClassName}
       onMouseDown={handleSelect}
       onClick={handleClickSelection}
-      onDoubleClick={(e: any) => {
+      onDoubleClick={(e: React.MouseEvent<HTMLElement>) => {
         e.stopPropagation()
+        if (tileSelectionMode(e) !== 'replace') return
         const root = document.getElementById('previewv-canvas-root')
         if (root) {
           const rect = root.getBoundingClientRect()
@@ -880,6 +891,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
         ref={rootRef}
         data-video-tile-root="true"
         data-item-id={tile.id}
+        data-tile-selected={isSelected}
         onMouseEnter={() => {
           audioHoveredRef.current = true
           setAudioHovered(true)
@@ -922,6 +934,12 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
           <span className="text-[11px] truncate leading-none select-none" style={{ color: hexToRgba(uiColorSoft, 0.96) }}>
             {tile.fileName}
           </span>
+          {playbackRate !== 1 && (
+            <span data-video-playback-rate className="ml-2 shrink-0 rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-medium text-white"
+              title="Скорость воспроизведения. Num 1 — обычная скорость">
+              {String(playbackRate).replace('.', ',')}×
+            </span>
+          )}
         </div>
 
         <div

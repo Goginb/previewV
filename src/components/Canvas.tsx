@@ -14,6 +14,8 @@ import {
   type CanvasProjectMenuAction,
 } from './CanvasCommonMenuSection'
 import { videoRegistry } from '../utils/videoRegistry'
+import { playbackRateForKey } from '../utils/videoPlaybackRate'
+import { tileSelectionMode, type SelectionMode } from '../utils/tileSelection'
 import { frameStepDirectionForKey, videoFrameStepRegistry } from '../utils/videoFrameStep'
 import { imageDrawUndoRegistry } from '../utils/imageDrawUndoRegistry'
 import { imageDrawRedoRegistry } from '../utils/imageDrawRedoRegistry'
@@ -611,12 +613,12 @@ export const Canvas: React.FC = () => {
   }, [selectedIds, imageEditModeId, setImageEditModeId])
 
   /** Screen-space marquee: relative to container top-left */
-  const [marquee, setMarquee] = useState<{ ax: number; ay: number; bx: number; by: number } | null>(null)
+  const [marquee, setMarquee] = useState<{ ax: number; ay: number; bx: number; by: number; mode: SelectionMode } | null>(null)
   const marqueeDrag = useRef<{
     active: boolean
     ax: number
     ay: number
-    additive: boolean
+    mode: SelectionMode
   } | null>(null)
 
   useCanvasPanZoom(containerRef)
@@ -876,6 +878,10 @@ export const Canvas: React.FC = () => {
     setCtxMenu(null)
     window.dispatchEvent(new CustomEvent('app-show-help'))
   }, [])
+  const runCommonMenuShowWhatsNew = useCallback(() => {
+    setCtxMenu(null)
+    window.dispatchEvent(new CustomEvent('app-show-whats-new'))
+  }, [])
   const runCommonMenuToggleAudio = useCallback(() => {
     toggleVideoHoverAudioEnabled()
     setCtxMenu(null)
@@ -1065,7 +1071,7 @@ export const Canvas: React.FC = () => {
       const rect = containerRef.current.getBoundingClientRect()
       const bx = e.clientX - rect.left
       const by = e.clientY - rect.top
-      setMarquee({ ax: d.ax, ay: d.ay, bx, by })
+      setMarquee({ ax: d.ax, ay: d.ay, bx, by, mode: d.mode })
     }
     const onUp = (e: MouseEvent) => {
       const d = marqueeDrag.current
@@ -1086,7 +1092,7 @@ export const Canvas: React.FC = () => {
       setMarquee(null)
 
       if (dx < MARQUEE_CLICK_THRESHOLD && dy < MARQUEE_CLICK_THRESHOLD) {
-        clearSelection()
+        if (d.mode === 'replace') clearSelection()
         return
       }
 
@@ -1117,17 +1123,7 @@ export const Canvas: React.FC = () => {
         })
         .map((i) => i.id)
 
-      if (picked.length === 0) {
-        if (!d.additive) clearSelection()
-        return
-      }
-
-      if (d.additive) {
-        const prev = useCanvasStore.getState().selectedIds
-        setSelection([...new Set([...prev, ...picked])])
-      } else {
-        setSelection(picked)
-      }
+      useCanvasStore.getState().applySelection(picked, d.mode)
     }
 
     window.addEventListener('mousemove', onMove)
@@ -1136,12 +1132,20 @@ export const Canvas: React.FC = () => {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
     }
-  }, [clearSelection, setSelection])
+  }, [clearSelection])
 
   // ── Keyboard ──────────────────────────────────────────────────────────────
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector('[data-previewv-modal="true"]')) return
+
+      const rate = playbackRateForKey(e)
+      if (rate !== null && !e.defaultPrevented && !isTypingTarget(e) && !document.querySelector('[aria-modal="true"]')) {
+        if (useCanvasStore.getState().setSelectedPlaybackRate(rate)) {
+          e.preventDefault()
+          return
+        }
+      }
 
       const frameDirection = frameStepDirectionForKey(e)
       if (frameDirection && !e.defaultPrevented && !isTypingTarget(e) && !document.querySelector('[aria-modal="true"]')) {
@@ -1922,9 +1926,8 @@ export const Canvas: React.FC = () => {
       }
 
       e.preventDefault()
-      if (!(e.ctrlKey || e.metaKey)) {
-        clearSelection()
-      }
+      const mode = tileSelectionMode(e)
+      if (mode === 'replace') clearSelection()
       const rect = containerRef.current?.getBoundingClientRect()
       if (!rect) return
       const ax = e.clientX - rect.left
@@ -1934,10 +1937,10 @@ export const Canvas: React.FC = () => {
         active: true,
         ax,
         ay,
-        additive: e.ctrlKey || e.metaKey,
+        mode,
       }
       marqueeSelectActiveRef.current = true
-      setMarquee({ ax, ay, bx: ax, by: ay })
+      setMarquee({ ax, ay, bx: ax, by: ay, mode })
     },
     [clearSelection],
   )
@@ -2075,7 +2078,11 @@ export const Canvas: React.FC = () => {
 
       {marquee && (
         <div
-          className="absolute z-[100] border border-indigo-400/90 bg-indigo-500/15 pointer-events-none rounded-sm"
+          className={'absolute z-[100] border pointer-events-none rounded-sm ' + (
+            marquee.mode === 'add' ? 'border-emerald-400/90 bg-emerald-500/15' :
+            marquee.mode === 'subtract' ? 'border-amber-400/90 bg-amber-500/15' :
+            'border-indigo-400/90 bg-indigo-500/15'
+          )}
           style={{
             left:   Math.min(marquee.ax, marquee.bx),
             top:    Math.min(marquee.ay, marquee.by),
@@ -2540,6 +2547,7 @@ export const Canvas: React.FC = () => {
               onProjectAction={runCommonMenuProjectAction}
               onShowHotkeys={runCommonMenuShowHotkeys}
               onShowGuide={runCommonMenuShowGuide}
+              onShowWhatsNew={runCommonMenuShowWhatsNew}
               onToggleHoverAudio={runCommonMenuToggleAudio}
               onSettings={runCommonMenuSettings}
               onToggleAlwaysOnTop={runCommonMenuToggleAlwaysOnTop}

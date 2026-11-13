@@ -4,6 +4,7 @@ import type { DeserializedProject, ProjectMeta, ViewportState } from '../types/p
 import { computeAttachedItemIds } from '../utils/backdrops'
 import { requestMediaWarmup } from '../utils/warmupCanvasMedia'
 import { useUiStore } from './uiStore'
+import type { SelectionMode } from '../utils/tileSelection'
 
 export interface Viewport {
   x: number
@@ -72,6 +73,8 @@ interface CanvasState {
   isDirty: boolean
   projectMeta: ProjectMeta | null
   imageEditModeId: string | null
+  videoPlaybackRates: ReadonlyMap<string, number>
+  setSelectedPlaybackRate: (rate: number) => boolean
   setImageEditModeId: (id: string | null) => void
   setCanvasLocked: (locked: boolean) => void
   setItemsLocked: (ids: string[], locked: boolean) => void
@@ -89,7 +92,7 @@ interface CanvasState {
   removeItems: (ids: string[]) => void
   clearSelection: () => void
   selectOne: (id: string) => void
-  toggleSelect: (id: string) => void
+  applySelection: (ids: string[], mode: SelectionMode) => void
   setSelection: (ids: string[]) => void
   setViewport: (v: Partial<Viewport>) => void
   resetViewport: () => void
@@ -128,6 +131,24 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   imageEditModeId: null,
   _past: [],
   _future: [],
+  videoPlaybackRates: new Map(),
+
+  setSelectedPlaybackRate: (rate) => {
+    const { items, selectedIds, videoPlaybackRates } = get()
+    if (!selectedIds.length) return false
+    const selected = new Set(selectedIds)
+    const videos = items.filter(item => item.type === 'video' && selected.has(item.id))
+    if (!videos.length) return false
+    if (videos.some(item => (videoPlaybackRates.get(item.id) ?? 1) !== rate)) {
+      const rates = new Map(videoPlaybackRates)
+      for (const item of videos) {
+        if (rate === 1) rates.delete(item.id)
+        else rates.set(item.id, rate)
+      }
+      set({ videoPlaybackRates: rates })
+    }
+    return true
+  },
 
   setImageEditModeId: (id) => {
     if (id) {
@@ -263,12 +284,13 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
   selectOne: (id) => set({ selectedIds: [id] }),
 
-  toggleSelect: (id) =>
-    set((state) => ({
-      selectedIds: state.selectedIds.includes(id)
-        ? state.selectedIds.filter((sid) => sid !== id)
-        : [...state.selectedIds, id],
-    })),
+  applySelection: (ids, mode) => {
+    const { selectedIds } = get()
+    const candidates = new Set(ids)
+    const next = mode === 'add' ? [...new Set([...selectedIds, ...ids])] :
+      mode === 'subtract' ? selectedIds.filter(id => !candidates.has(id)) : [...candidates]
+    if (next.length !== selectedIds.length || next.some((id, i) => id !== selectedIds[i])) set({ selectedIds: next })
+  },
 
   setSelection: (ids) => set({ selectedIds: [...ids] }),
 
@@ -688,6 +710,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       canvasLocked: project.canvasLocked ?? false,
       selectedIds: [],
       clipboard: [],
+      videoPlaybackRates: new Map(),
       _past: [],
       _future: [],
       currentProjectPath: projectPath,

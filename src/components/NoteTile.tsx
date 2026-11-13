@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Rnd } from 'react-rnd'
 import { useCanvasStore } from '../store/canvasStore'
+import { tileSelectionMode } from '../utils/tileSelection'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
 import { collectLiveDragTargets } from '../utils/liveDragTargets'
 import { MAX_NOTE_FONT_PX, MIN_NOTE_FONT_PX, getNoteFontPx } from '../utils/noteCreation'
@@ -39,7 +40,7 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
   const updateItem = useCanvasStore((s) => s.updateItem)
   const updateItemsBatch = useCanvasStore((s) => s.updateItemsBatch)
   const selectOne    = useCanvasStore((s) => s.selectOne)
-  const toggleSelect = useCanvasStore((s) => s.toggleSelect)
+  const applySelection = useCanvasStore((s) => s.applySelection)
   const selectedIds = useCanvasStore((s) => s.selectedIds)
   const canvasLocked = useCanvasStore((s) => s.canvasLocked)
   const interactionLocked = canvasLocked || !!note.locked
@@ -135,14 +136,14 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
     }
   }, [note.id])
 
-  const handleSelect = useCallback((e: React.MouseEvent<HTMLElement>) => {
+  const handleSelect = useCallback((e: Pick<MouseEvent, 'button' | 'shiftKey' | 'ctrlKey' | 'metaKey'>) => {
     if (e.button !== 0) return
-    if (e.ctrlKey || e.metaKey) toggleSelect(note.id)
+    const mode = tileSelectionMode(e)
+    if (mode !== 'replace') applySelection([note.id], mode)
     else if (!(isSelected && selectedIds.length > 1)) selectOne(note.id)
-  }, [isSelected, note.id, selectOne, selectedIds.length, toggleSelect])
+  }, [isSelected, note.id, selectOne, selectedIds.length, applySelection])
   const handleClickSelection = useCallback((e: React.MouseEvent<HTMLElement>) => {
-    if (e.ctrlKey || e.metaKey) return
-    if (Date.now() < suppressClickUntilRef.current) return
+    if (tileSelectionMode(e) !== 'replace' || Date.now() < suppressClickUntilRef.current) return
     if (isSelected && selectedIds.length > 1) {
       selectOne(note.id)
     }
@@ -207,7 +208,8 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
       cancel=".note-no-drag, textarea, button"
       disableDragging={interactionLocked}
       enableResizing={!interactionLocked}
-      onDragStart={() => {
+      onDragStart={(e) => {
+        if ('shiftKey' in e && tileSelectionMode(e) !== 'replace') return false
         window.dispatchEvent(new CustomEvent('canvas-history-action'))
         const state = useCanvasStore.getState()
         if (!isSelected || state.selectedIds.length <= 1) {
@@ -302,8 +304,9 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
       dragHandleClassName={dragHandleClassName}
       onMouseDown={handleSelect}
       onClick={handleClickSelection}
-      onDoubleClick={(e: any) => {
+      onDoubleClick={(e: React.MouseEvent<HTMLElement>) => {
         e.stopPropagation()
+        if (tileSelectionMode(e) !== 'replace') return
         const root = document.getElementById('previewv-canvas-root')
         if (root) {
           const rect = root.getBoundingClientRect()
@@ -315,6 +318,7 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
         ref={rootRef}
         data-note-tile-root="true"
         data-item-id={note.id}
+        data-tile-selected={isSelected}
         className={[
           dragHandleClassName,
           'relative w-full h-full flex flex-col rounded-lg overflow-hidden border',
@@ -445,9 +449,15 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
               className="note-no-drag w-full max-h-full overflow-y-auto whitespace-pre-wrap text-center leading-relaxed cursor-text"
               data-note-text-view="true"
               style={{ fontSize: `${fontPx}px`, fontFamily: fontFamilyCss, color: noteTextColor, overflowWrap: 'anywhere' }}
-              onMouseDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => {
+                e.stopPropagation()
+                if (tileSelectionMode(e) !== 'replace') handleSelect(e)
+              }}
               onDoubleClick={(e) => e.stopPropagation()}
-              onClick={(e) => { e.stopPropagation(); startEditing() }}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (tileSelectionMode(e) === 'replace') startEditing()
+              }}
             >
               {note.text ? renderText() : 'Type a note…'}
             </div>

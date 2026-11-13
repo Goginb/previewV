@@ -3,6 +3,7 @@ import { toggleVideoHoverAudioEnabled } from '../utils/videoHoverAudio'
 import { Rnd } from 'react-rnd'
 import { createPortal } from 'react-dom'
 import { useCanvasStore } from '../store/canvasStore'
+import { tileSelectionMode } from '../utils/tileSelection'
 import { useUiStore } from '../store/uiStore'
 import type { BackdropItem } from '../types'
 import {
@@ -229,7 +230,7 @@ export const BackdropTile = memo(function BackdropTile({
   const updateItem = useCanvasStore((s) => s.updateItem)
   const updateItemsBatch = useCanvasStore((s) => s.updateItemsBatch)
   const selectOne = useCanvasStore((s) => s.selectOne)
-  const toggleSelect = useCanvasStore((s) => s.toggleSelect)
+  const applySelection = useCanvasStore((s) => s.applySelection)
   const selectedIds = useCanvasStore((s) => s.selectedIds)
   const canvasLocked = useCanvasStore((s) => s.canvasLocked)
   const alwaysOnTop = useUiStore((s) => s.alwaysOnTop)
@@ -390,6 +391,10 @@ export const BackdropTile = memo(function BackdropTile({
     setCtxMenu(null)
     window.dispatchEvent(new CustomEvent('app-show-help'))
   }, [])
+  const runCommonMenuShowWhatsNew = useCallback(() => {
+    setCtxMenu(null)
+    window.dispatchEvent(new CustomEvent('app-show-whats-new'))
+  }, [])
   const runCommonMenuToggleAudio = useCallback(() => {
     toggleVideoHoverAudioEnabled()
     setCtxMenu(null)
@@ -541,13 +546,13 @@ export const BackdropTile = memo(function BackdropTile({
 
   const handleSelect = useCallback((e: React.MouseEvent<HTMLElement>) => {
     if (e.button !== 0) return
-    if (e.ctrlKey || e.metaKey) toggleSelect(backdrop.id)
+    const mode = tileSelectionMode(e)
+    if (mode !== 'replace') applySelection([backdrop.id], mode)
     else if (!(isSelected && selectedIds.length > 1)) selectOne(backdrop.id)
-  }, [backdrop.id, isSelected, selectOne, selectedIds.length, toggleSelect])
+  }, [backdrop.id, isSelected, selectOne, selectedIds.length, applySelection])
 
   const handleClickSelection = useCallback((e: React.MouseEvent<HTMLElement>) => {
-    if (e.ctrlKey || e.metaKey) return
-    if (Date.now() < suppressClickUntilRef.current) return
+    if (tileSelectionMode(e) !== 'replace' || Date.now() < suppressClickUntilRef.current) return
     if (isSelected && selectedIds.length > 1) {
       selectOne(backdrop.id)
     }
@@ -734,6 +739,7 @@ export const BackdropTile = memo(function BackdropTile({
         disableDragging={interactionLocked}
         cancel=".backdrop-no-drag"
         onDragStart={(e) => {
+          if ('shiftKey' in e && e.shiftKey) return false
           e.stopPropagation()
           window.dispatchEvent(new CustomEvent('canvas-history-action'))
           startDrag(e)
@@ -825,6 +831,8 @@ export const BackdropTile = memo(function BackdropTile({
             borderColor: hexToRgba(fillAdjusted, 0.45),
             boxShadow: selectedRing,
           }}
+          data-item-id={backdrop.id}
+          data-tile-selected={isSelected}
           onMouseDown={handleSelect}
           onClick={handleClickSelection}
           onContextMenu={(e) => {
@@ -859,7 +867,7 @@ export const BackdropTile = memo(function BackdropTile({
               title="Double-click to rename"
               onDoubleClick={(ev) => {
                 ev.stopPropagation()
-                if (interactionLocked) return
+                if (interactionLocked || tileSelectionMode(ev) !== 'replace') return
                 if (!isSelected) selectOne(backdrop.id)
                 setEditingLabel(true)
               }}
@@ -1077,6 +1085,7 @@ export const BackdropTile = memo(function BackdropTile({
             onProjectAction={runCommonMenuProjectAction}
             onShowHotkeys={runCommonMenuShowHotkeys}
               onShowGuide={runCommonMenuShowGuide}
+              onShowWhatsNew={runCommonMenuShowWhatsNew}
               onToggleHoverAudio={runCommonMenuToggleAudio}
               onSettings={runCommonMenuSettings}
             onToggleAlwaysOnTop={runCommonMenuToggleAlwaysOnTop}

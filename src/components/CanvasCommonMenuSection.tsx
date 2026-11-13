@@ -19,6 +19,7 @@ interface CanvasCommonMenuSectionProps {
   onProjectAction: (action: CanvasProjectMenuAction, path?: string) => void
   onShowHotkeys: () => void
   onShowGuide: () => void
+  onShowWhatsNew: () => void
   onToggleHoverAudio: () => void
   onSettings: () => void
   onToggleAlwaysOnTop: () => void
@@ -35,6 +36,7 @@ export const CanvasCommonMenuSection: React.FC<CanvasCommonMenuSectionProps> = (
   onProjectAction,
   onShowHotkeys,
   onShowGuide,
+  onShowWhatsNew,
   onToggleHoverAudio,
   onSettings,
   onToggleAlwaysOnTop,
@@ -78,6 +80,8 @@ export const CanvasCommonMenuSection: React.FC<CanvasCommonMenuSectionProps> = (
           className="flex w-full items-center justify-between gap-3 rounded px-2 py-1.5 text-left text-xs text-themeText-200 hover:bg-themeBg-hover">
           <span>Полная инструкция</span><span className="text-[10px] text-themeText-400">I</span>
         </button>
+        <button data-context-whats-new type="button" onClick={onShowWhatsNew}
+          className="w-full rounded px-2 py-1.5 text-left text-xs text-themeText-200 hover:bg-themeBg-hover">Что нового</button>
         <button data-context-audio type="button" aria-pressed={audioEnabled} onClick={onToggleHoverAudio}
           className="mt-1 flex w-full items-center justify-between gap-2 rounded border border-white/10 px-2 py-2 text-left text-xs text-themeText-200 hover:bg-themeBg-hover">
           <span>{audioEnabled ? '✓ Звук при наведении включён' : 'Включить звук при наведении'}</span><span className="shrink-0 text-[10px] text-themeText-400">~ / Ё</span>

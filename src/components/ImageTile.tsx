@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Rnd } from 'react-rnd'
 import { MAX_SCALE, MIN_SCALE, useCanvasStore } from '../store/canvasStore'
+import { tileSelectionMode } from '../utils/tileSelection'
 import { imageDrawUndoRegistry } from '../utils/imageDrawUndoRegistry'
 import { imageExportRegistry } from '../utils/imageExportRegistry'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
@@ -55,7 +56,7 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
   const updateItem   = useCanvasStore((s) => s.updateItem)
   const updateItemsBatch = useCanvasStore((s) => s.updateItemsBatch)
   const selectOne    = useCanvasStore((s) => s.selectOne)
-  const toggleSelect = useCanvasStore((s) => s.toggleSelect)
+  const applySelection = useCanvasStore((s) => s.applySelection)
   const selectedIds = useCanvasStore((s) => s.selectedIds)
   const canvasLocked = useCanvasStore((s) => s.canvasLocked)
   const imageEditModeId = useCanvasStore((s) => s.imageEditModeId)
@@ -188,14 +189,14 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
     }
   }, [item.id])
 
-  const handleSelect = useCallback((e: React.MouseEvent<HTMLElement>) => {
+  const handleSelect = useCallback((e: Pick<MouseEvent, 'button' | 'shiftKey' | 'ctrlKey' | 'metaKey'>) => {
     if (e.button !== 0) return
-    if (e.ctrlKey || e.metaKey) toggleSelect(item.id)
+    const mode = tileSelectionMode(e)
+    if (mode !== 'replace') applySelection([item.id], mode)
     else if (!(isSelected && selectedIds.length > 1)) selectOne(item.id)
-  }, [isSelected, item.id, selectOne, selectedIds.length, toggleSelect])
+  }, [isSelected, item.id, selectOne, selectedIds.length, applySelection])
   const handleClickSelection = useCallback((e: React.MouseEvent<HTMLElement>) => {
-    if (e.ctrlKey || e.metaKey) return
-    if (Date.now() < suppressClickUntilRef.current) return
+    if (tileSelectionMode(e) !== 'replace' || Date.now() < suppressClickUntilRef.current) return
     if (isSelected && selectedIds.length > 1) {
       selectOne(item.id)
     }
@@ -354,8 +355,12 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
     // Draw only on primary (left) button; middle button is reserved for navigation.
     if (e.button !== 0) return
     e.stopPropagation()
-    if (e.ctrlKey || e.metaKey) toggleSelect(item.id)
-    else selectOne(item.id)
+    const mode = tileSelectionMode(e)
+    if (mode !== 'replace') {
+      applySelection([item.id], mode)
+      return
+    }
+    selectOne(item.id)
     if (!isEditing) return
 
     const canvas = canvasRef.current
@@ -378,7 +383,7 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
       lineStart.current = pt
       lineSnap.current  = snap
     }
-  }, [item.id, selectOne, toggleSelect, tool, toCanvas, isEditing])
+  }, [applySelection, item.id, selectOne, tool, toCanvas, isEditing])
 
   const onMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!isEditing || !drawing.current) return
@@ -507,7 +512,8 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
       minHeight={isEditing ? 160 : 100}
       cancel=".image-no-drag, button, canvas"
       disableDragging={interactionLocked}
-      onDragStart={() => {
+      onDragStart={(e) => {
+        if ('shiftKey' in e && tileSelectionMode(e) !== 'replace') return false
         window.dispatchEvent(new CustomEvent('canvas-history-action'))
         const state = useCanvasStore.getState()
         if (!isSelected || state.selectedIds.length <= 1) {
@@ -601,8 +607,9 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
       dragHandleClassName={dragHandleClassName}
       onMouseDown={handleSelect}
       onClick={handleClickSelection}
-      onDoubleClick={(e: any) => {
+      onDoubleClick={(e: React.MouseEvent<HTMLElement>) => {
         e.stopPropagation()
+        if (tileSelectionMode(e) !== 'replace') return
         const root = document.getElementById('previewv-canvas-root')
         if (root) {
           const rect = root.getBoundingClientRect()
@@ -614,6 +621,7 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
         ref={rootRef}
         data-image-tile-root="true"
         data-item-id={item.id}
+        data-tile-selected={isSelected}
         className={[
           dragHandleClassName,
           'relative w-full h-full flex flex-col rounded-lg overflow-hidden shadow-2xl bg-zinc-900 border',

@@ -34,6 +34,7 @@ import { scanDailiesFolder, getDailiesYears, getDailiesProjects, getDailiesScene
 import { scanPrmFolder, getPrmYears, getPrmProjects, getPrmScenes } from './prmScanner'
 import { importPrmBriefs } from './cerebroPrmBriefs'
 import { getStudioImportLayout } from './studioImportPaths'
+import { acknowledgeReleaseVersion, readLastSeenVersion } from './releaseNotice'
 
 const PROJECT_EXT = '.previewv'
 
@@ -1971,6 +1972,13 @@ app.whenReady().then(() => {
     },
   )
 
+  ipcMain.handle('app:get-release-notice', async () => ({
+    version: app.getVersion(),
+    lastSeenVersion: await readLastSeenVersion(app.getPath('userData')),
+  }))
+  ipcMain.handle('app:acknowledge-release-notice', () =>
+    acknowledgeReleaseVersion(app.getPath('userData'), app.getVersion()))
+
   ipcMain.handle('app:get-runtime-info', async () => {
     const versionMarkerPath = await syncInstalledVersionMarker()
     return {
@@ -2158,7 +2166,7 @@ app.whenReady().then(() => {
     return await scanDailiesFolder(payload)
   })
 
-  ipcMain.handle('studio:get-import-layout', async (_e, { year, project }) => getStudioImportLayout(year, project))
+  ipcMain.handle('studio:get-import-layout', async (_e, { year, project, kind }) => getStudioImportLayout(year, project, undefined, kind === 'prm' || kind === 'dailies' ? kind : undefined))
 
   ipcMain.handle('dailies:get-years', async () => getDailiesYears())
   ipcMain.handle('dailies:get-projects', async (_e, { year }) => getDailiesProjects(year))

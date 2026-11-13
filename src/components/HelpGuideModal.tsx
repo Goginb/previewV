@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { VIDEO_FRAME_STEP_HOTKEYS } from '../utils/videoFrameStep'
+import { VIDEO_RATE_HOTKEY } from '../utils/videoPlaybackRate'
+import { TILE_SELECTION_HOTKEYS } from '../utils/tileSelection'
 import flightImage from '../assets/help/user-refs/flight.png'
 import goldGrabImage from '../assets/help/user-refs/gold-grab.png'
 import robotControlsImage from '../assets/help/user-refs/robot-controls.png'
@@ -175,6 +177,7 @@ const HOTKEY_GROUPS: HotkeyGroup[] = [
       { keys: 'Стрелки', action: 'Плавно перемещаться по холсту' },
       { keys: 'A', action: 'Показать весь холст' },
       { keys: 'Shift+A', action: 'Сбросить масштаб и позицию холста' },
+      ...TILE_SELECTION_HOTKEYS,
       { keys: 'B', action: 'Создать backdrop' },
       { keys: 'N', action: 'Создать заметку' },
       { keys: '. после Ю', action: 'Открыть поиск по видео' },
@@ -188,6 +191,7 @@ const HOTKEY_GROUPS: HotkeyGroup[] = [
     items: [
       { keys: 'Space', action: 'Play / pause выбранных видео' },
       ...VIDEO_FRAME_STEP_HOTKEYS,
+      VIDEO_RATE_HOTKEY,
       { keys: '~ / Ё', action: 'Включить или выключить звук видео при наведении' },
       { keys: 'H', action: 'Отразить выбранные медиа по горизонтали' },
       { keys: 'V', action: 'Отразить выбранные медиа по вертикали' },

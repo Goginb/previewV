@@ -15,7 +15,14 @@ function projectDirectory(year: string, project: string, root: string): string {
 }
 async function subDirs(directory: string): Promise<string[]> {
   try {
-    return (await fs.readdir(directory, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name).sort(collator.compare)
+    const entries = await fs.readdir(directory, { withFileTypes: true })
+    const directories = await Promise.all(entries.map(async entry => {
+      if (entry.isDirectory()) return entry.name
+      if (!entry.isSymbolicLink()) return null
+      try { return (await fs.stat(path.join(directory, entry.name))).isDirectory() ? entry.name : null }
+      catch { return null } // A broken or unavailable junction must not hide the other projects.
+    }))
+    return directories.filter((name): name is string => name !== null).sort(collator.compare)
   } catch (error: any) {
     if (error?.code === 'ENOENT') return []
     throw error
@@ -29,19 +36,27 @@ export async function getStudioProjects(year: string, root = STUDIO_PROJECTS_ROO
   checkPart(year)
   return subDirs(path.join(root, year))
 }
-function isScene(children: string[]): boolean {
-  return children.some(name => name.toLowerCase() === '_dailies' || name.toLowerCase() === '_prm')
+function isScene(children: string[], kind?: StudioImportKind): boolean {
+  return children.some(name => kind ? name.toLowerCase() === '_' + kind : /^_(dailies|prm)$/i.test(name))
+}
+
+async function readableChildDirs(directory: string): Promise<string[]> {
+  try { return await subDirs(directory) }
+  catch (error: any) {
+    if (['EACCES', 'EPERM', 'ENOTDIR'].includes(error?.code)) return []
+    throw error
+  }
 }
 /** Detect directory structure from real import folders, never from a project name. */
-export async function getStudioImportLayout(year: string, project: string, root = STUDIO_PROJECTS_ROOT): Promise<StudioImportLayout> {
+export async function getStudioImportLayout(year: string, project: string, root = STUDIO_PROJECTS_ROOT, kind?: StudioImportKind): Promise<StudioImportLayout> {
   if (!year || !project) return { scenes: [], episodes: [] }
   const directory = projectDirectory(year, project, root)
   const names = (await subDirs(directory)).filter(n => !n.startsWith('_') && !n.startsWith('.'))
   const found = await Promise.all(names.map(async name => {
-    const children = await subDirs(path.join(directory, name))
-    if (isScene(children)) return { scene: name }
+    const children = await readableChildDirs(path.join(directory, name))
+    if (isScene(children, kind)) return { scene: name }
     const nested = await Promise.all(children.filter(n => !n.startsWith('_') && !n.startsWith('.')).map(async scene =>
-      isScene(await subDirs(path.join(directory, name, scene))) ? scene : null))
+      isScene(await readableChildDirs(path.join(directory, name, scene)), kind) ? scene : null))
     const scenes = nested.filter((n): n is string => n !== null)
     return scenes.length ? { episode: { name, scenes } } : {}
   }))

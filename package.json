@@ -1,6 +1,6 @@
 {
   "name": "previewv",
-  "version": "0.2.77",
+  "version": "0.2.78",
   "description": "Infinite canvas video reference board",
   "type": "module",
   "main": "out/main/index.js",
@@ -24,7 +24,8 @@
     "test:prm-frames": "electron scripts/test-prm-and-frames.mjs",
     "test:prm-briefs": "electron scripts/test-prm-briefs.mjs",
     "test:studio-import": "electron scripts/test-studio-import.mjs",
-    "test:audio": "electron scripts/test-video-audio.mjs"
+    "test:audio": "electron scripts/test-video-audio.mjs",
+    "test:whats-new": "electron scripts/test-whats-new.mjs"
   },
   "devDependencies": {
     "@types/html-to-text": "9.0.4",
