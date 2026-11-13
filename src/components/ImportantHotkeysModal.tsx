@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import { VIDEO_FRAME_STEP_HOTKEYS } from '../utils/videoFrameStep'
 import { VIDEO_RATE_HOTKEY } from '../utils/videoPlaybackRate'
 import { TILE_SELECTION_HOTKEYS } from '../utils/tileSelection'
+import { TILE_LAYOUT_HOTKEY } from '../utils/tileLayout'
 
 const HOTKEY_GROUPS = [
   {
@@ -18,7 +19,7 @@ const HOTKEY_GROUPS = [
     title: 'Объекты',
     accent: 'emerald',
     items: [
-      { keys: 'L', action: 'Разложить медиа в ряд' },
+      TILE_LAYOUT_HOTKEY,
       { keys: 'Backspace', action: 'Упорядочить видео по имени' },
       { keys: '\\', action: 'Выровнять плитки по сетке' },
       ...TILE_SELECTION_HOTKEYS,

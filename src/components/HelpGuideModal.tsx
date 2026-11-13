@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { VIDEO_FRAME_STEP_HOTKEYS } from '../utils/videoFrameStep'
 import { VIDEO_RATE_HOTKEY } from '../utils/videoPlaybackRate'
 import { TILE_SELECTION_HOTKEYS } from '../utils/tileSelection'
+import { TILE_LAYOUT_HOTKEY } from '../utils/tileLayout'
 import flightImage from '../assets/help/user-refs/flight.png'
 import goldGrabImage from '../assets/help/user-refs/gold-grab.png'
 import robotControlsImage from '../assets/help/user-refs/robot-controls.png'
@@ -182,7 +183,7 @@ const HOTKEY_GROUPS: HotkeyGroup[] = [
       { keys: 'N', action: 'Создать заметку' },
       { keys: '. после Ю', action: 'Открыть поиск по видео' },
       { keys: '\\', action: 'Grid align без наложения' },
-      { keys: 'L', action: 'Разложить выбранные медиа в ряд' },
+      TILE_LAYOUT_HOTKEY,
     ],
   },
   {

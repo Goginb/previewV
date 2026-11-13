@@ -294,6 +294,45 @@ app.whenReady().then(async () => {
     assert.deepEqual(await selected(), ['clip-2'], 'unmodified marquee still replaces the selection')
     console.log('PASS: Shift adds and Ctrl subtracts via clicks or marquee, mixed video/note selection works, and plain marquee still replaces')
 
+    await marquee('clip-0', {}, true)
+    assert.equal(await press('KeyL', 'l'), false, 'layout needs selection')
+    await press('KeyA', 'a', { ctrlKey: true })
+    const layout = 'dialog[data-layout-rows-dialog]'
+    assert.equal(await press('KeyL', 'д'), true, 'physical L works in Russian layout')
+    await until(() => evaluate(`document.querySelector('${layout}')?.open`), 'rows dialog')
+    assert.equal(await evaluate(`document.activeElement.type`), 'number')
+    const setRows = value => evaluate(`(() => {
+      const input = document.querySelector('${layout} input')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)})
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+    const coordinates = () => evaluate(`[...document.querySelectorAll('[data-item-id]')].map(e => {
+      const { x, y } = e.getBoundingClientRect()
+      return { id: e.dataset.itemId, x, y }
+    })`)
+    const nativeKey = async (key, windowsVirtualKeyCode) => {
+      await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode })
+      await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode })
+    }
+    const beforeLayout = await coordinates()
+    await setRows('5')
+    assert.equal(await evaluate(`document.querySelector('${layout} button[type=submit]').disabled`), true)
+    await nativeKey('Escape', 27)
+    await until(() => evaluate(`!document.querySelector('${layout}')`), 'layout cancelled')
+    assert.deepEqual(await coordinates(), beforeLayout)
+    await press('KeyL', 'l')
+    await until(() => evaluate(`document.querySelector('${layout}')?.open`), 'layout opened again')
+    await setRows('3')
+    assert.match(await evaluate(`document.getElementById('layout-rows-preview').textContent`), /1–2/)
+    await nativeKey('Enter', 13)
+    await until(() => evaluate(`!document.querySelector('${layout}')`), 'layout applied by Enter')
+    const rowY = (await coordinates()).sort((a,b) => a.y - b.y || a.x - b.x).map(e => e.y)
+    assert.equal(new Set(rowY).size, 3)
+    assert.equal(rowY[0], rowY[1])
+    await press('KeyZ', 'z', { ctrlKey: true })
+    assert.deepEqual(await coordinates(), beforeLayout)
+    console.log('PASS: L asks for rows, rejects invalid counts, applies with Enter, cancels with Escape, and undoes as one action')
+
     await openPrm()
     assert.equal(await evaluate(`document.querySelector('[role=dialog] input[type=checkbox]').checked`), true)
     fs.writeFileSync(path.join(taskDir, 'prm-checkbox.png'), (await win.webContents.capturePage()).toPNG())

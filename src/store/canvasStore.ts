@@ -5,6 +5,7 @@ import { computeAttachedItemIds } from '../utils/backdrops'
 import { requestMediaWarmup } from '../utils/warmupCanvasMedia'
 import { useUiStore } from './uiStore'
 import type { SelectionMode } from '../utils/tileSelection'
+import { balancedRowSizes, nameSortedRowMoves, selectedLayoutTiles } from '../utils/tileLayout'
 
 export interface Viewport {
   x: number
@@ -18,10 +19,7 @@ export const MIN_SCALE = 0.001
 export const MAX_SCALE = 4
 const MAX_HISTORY = 200
 const ROW_GAP = 16
-const LAYOUT_ROW_CAP = 20
 const NAME_SORT_ROW_CAP = 8
-const LAYOUT_SECTION_GAP = 48
-const fileNameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 interface BatchUpdateOptions {
   markDirty?: boolean
@@ -98,7 +96,7 @@ interface CanvasState {
   resetViewport: () => void
   frameAllItemsInViewport: (containerWidth: number, containerHeight: number) => void
   frameItemInViewport: (id: string, containerWidth: number, containerHeight: number, pad?: number) => void
-  layoutMediaRow: () => void
+  layoutSelectionInRows: (rowCount: number) => void
   sortVideosByFileName: () => void
   gridAlignTiles: () => void
   undo: () => void
@@ -360,126 +358,27 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     set({ viewport: { x, y, scale } })
   },
 
-  layoutMediaRow: () => {
+  layoutSelectionInRows: (rowCount) => {
     const state = get()
     if (state.canvasLocked) return
-    const selectionSet = new Set(state.selectedIds)
-    const canMove = (item: CanvasItem) =>
-      !item.locked && (selectionSet.size > 0 ? selectionSet.has(item.id) : true)
-    const videos = state.items.filter(
-      (i): i is Extract<CanvasItem, { type: 'video' }> => i.type === 'video' && canMove(i),
-    )
-    const images = state.items.filter(
-      (i): i is Extract<CanvasItem, { type: 'image' }> => i.type === 'image' && canMove(i),
-    )
-    if (videos.length === 0 && images.length === 0) return
-
-    const media = [...videos, ...images]
-    const anchorX = Math.min(...media.map((m) => m.x))
-    const anchorY = Math.min(...media.map((m) => m.y))
-
-    const pos = new Map<string, { x: number; y: number }>()
-
-    const packRows = (tiles: typeof media, startY: number): number => {
-      const sorted = sortByCanvasReadingOrder(tiles)
-      let y = startY
-      for (let i = 0; i < sorted.length; i += LAYOUT_ROW_CAP) {
-        const row = sorted.slice(i, i + LAYOUT_ROW_CAP)
-        let x = anchorX
-        let rowH = 0
-        for (const t of row) {
-          pos.set(t.id, { x, y })
-          rowH = Math.max(rowH, t.height)
-          x += t.width + ROW_GAP
-        }
-        y += rowH + ROW_GAP
-      }
-      return y
-    }
-
-    let nextY = anchorY
-    if (videos.length > 0) {
-      nextY = packRows(videos, anchorY)
-    }
-    if (images.length > 0) {
-      const imageStartY = videos.length > 0 ? nextY + LAYOUT_SECTION_GAP : anchorY
-      packRows(images, imageStartY)
-    }
-
-    set((state) => ({
-      _past: pushPast(state._past, state.items),
-      items: state.items.map((item) => {
-        const next = pos.get(item.id)
-        return next ? { ...item, x: next.x, y: next.y } : item
-      }),
-      isDirty: true,
-      _future: [],
-    }))
+    const tiles = selectedLayoutTiles(state.items, state.selectedIds)
+    const sizes = balancedRowSizes(tiles.length, rowCount)
+    const moves = nameSortedRowMoves(state.items, tiles, sizes, ROW_GAP)
+    state.updateItemsBatch(moves, { recordHistory: true })
   },
 
   sortVideosByFileName: () => {
     const state = get()
     if (state.canvasLocked) return
-
     const selected = new Set(state.selectedIds)
-    const videos = state.items.filter(
-      (item): item is Extract<CanvasItem, { type: 'video' }> =>
-        item.type === 'video' && !item.locked &&
-        (selected.size === 0 || selected.has(item.id)),
+    const videos = state.items.filter(item =>
+      item.type === 'video' && !item.locked && (!selected.size || selected.has(item.id)),
     )
-    if (videos.length === 0) return
-
-    const anchorX = Math.min(...videos.map((item) => item.x))
-    const anchorY = Math.min(...videos.map((item) => item.y))
-    const sorted = sortByCanvasReadingOrder(videos).sort((a, b) =>
-      fileNameCollator.compare(a.fileName.split(/[/\\]/).pop() ?? a.fileName, b.fileName.split(/[/\\]/).pop() ?? b.fileName),
+    const sizes = Array.from({ length: Math.ceil(videos.length / NAME_SORT_ROW_CAP) }, (_, index) =>
+      Math.min(NAME_SORT_ROW_CAP, videos.length - index * NAME_SORT_ROW_CAP),
     )
-    const positions = new Map<string, { x: number; y: number }>()
-    let y = anchorY
-    let right = anchorX
-    for (let i = 0; i < sorted.length; i += NAME_SORT_ROW_CAP) {
-      const row = sorted.slice(i, i + NAME_SORT_ROW_CAP)
-      let x = anchorX
-      let rowHeight = 0
-      for (const item of row) {
-        positions.set(item.id, { x, y })
-        right = Math.max(right, x + item.width)
-        rowHeight = Math.max(rowHeight, item.height)
-        x += item.width + ROW_GAP
-      }
-      y += rowHeight + ROW_GAP
-    }
-
-    // Move the sorted block below untouched media/notes if its new layout would cover them.
-    const movingIds = new Set(videos.map((item) => item.id))
-    const obstacles = state.items.filter((item) =>
-      item.type !== 'backdrop' && !movingIds.has(item.id) &&
-      item.x < right && item.x + item.width > anchorX,
-    )
-    let shiftY = 0
-    for (;;) {
-      const collision = obstacles.filter((item) =>
-        item.y < y + shiftY && item.y + item.height > anchorY + shiftY,
-      )
-      if (collision.length === 0) break
-      shiftY = Math.max(...collision.map((item) => item.y + item.height + ROW_GAP - anchorY))
-    }
-
-    const changed = videos.some((item) => {
-      const next = positions.get(item.id)!
-      return item.x !== next.x || item.y !== next.y + shiftY
-    })
-    if (!changed) return
-
-    set((current) => ({
-      _past: pushPast(current._past, current.items),
-      items: current.items.map((item) => {
-        const next = positions.get(item.id)
-        return next ? { ...item, x: next.x, y: next.y + shiftY } : item
-      }),
-      isDirty: true,
-      _future: [],
-    }))
+    const moves = nameSortedRowMoves(state.items, videos, sizes, ROW_GAP)
+    state.updateItemsBatch(moves, { recordHistory: true })
   },
 
   gridAlignTiles: () => {

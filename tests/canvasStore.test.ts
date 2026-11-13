@@ -22,7 +22,7 @@ function note(id: string, x = 0, y = 0): CanvasItem {
   }
 }
 
-function video(id: string, fileName: string, x: number, y = 0): CanvasItem {
+function video(id: string, fileName: string, x: number, y = 0): Extract<CanvasItem, { type: 'video' }> {
   return {
     type: 'video',
     id,
@@ -168,6 +168,67 @@ test('name sorting moves only selected unlocked videos clear of untouched tiles'
   assert.equal(state.items.find((item) => item.id === 'one')?.x, 400)
   assert.equal(state.items.find((item) => item.id === 'locked')?.x, 500)
   assert.equal(state.items.find((item) => item.id === 'obstacle')?.y, 0)
+})
+
+test('layout fits the requested number of balanced rows in natural filename order and undoes in one step', () => {
+  resetStore()
+  const items = Array.from({ length: 23 }, (_, i) =>
+    video(String(23 - i), `C:\\plates\\shot_${23 - i}.mov`, 240 + i * 150, 80),
+  )
+  useCanvasStore.setState({ items, selectedIds: items.map(item => item.id) })
+  useCanvasStore.getState().layoutSelectionInRows(5)
+
+  const state = useCanvasStore.getState()
+  const placed = [...state.items].sort((a, b) => a.y - b.y || a.x - b.x)
+  const rows = new Map<number, number>()
+  for (const item of placed) rows.set(item.y, (rows.get(item.y) ?? 0) + 1)
+  assert.deepEqual([...rows.values()], [5, 5, 5, 4, 4])
+  assert.deepEqual(placed.map(item => Number(item.id)), Array.from({ length: 23 }, (_, i) => i + 1))
+  assert.equal(placed[0].x, 240)
+  assert.equal(placed[0].y, 80)
+  assert.equal(state._past.length, 1)
+  state.undo()
+  assert.deepEqual(useCanvasStore.getState().items, items)
+
+  state.setSelection(items.map(item => item.id))
+  state.layoutSelectionInRows(22)
+  assert.equal(new Set(useCanvasStore.getState().items.map(item => item.y)).size, 22)
+})
+
+test('layout mixes selected tile types without covering or moving untouched tiles', () => {
+  resetStore()
+  const tall = { ...video('ten', 'shot_10.mov', 0), height: 200 }
+  const image: CanvasItem = {
+    ...video('two', 'shot_2.png', 240), type: 'image', width: 140, height: 80,
+    storage: 'linked', sourceVideoId: '',
+  }
+  const memo = note('memo', 600)
+  const locked = { ...video('locked', 'shot_1.mov', 25, 20), locked: true }
+  const obstacle = note('other', 8, 265)
+  const items = [tall, image, memo, locked, obstacle]
+  const selectedIds = ['ten', 'two', 'memo', 'locked']
+  useCanvasStore.setState({ items, selectedIds })
+  for (const invalid of [0, 4, 1.5, NaN]) useCanvasStore.getState().layoutSelectionInRows(invalid)
+  assert.equal(useCanvasStore.getState().items, items)
+  assert.equal(useCanvasStore.getState().isDirty, false)
+  useCanvasStore.getState().layoutSelectionInRows(2)
+  const state = useCanvasStore.getState()
+  const at = (id: string) => state.items.find(item => item.id === id)!
+  assert.equal(at('two').x, 0)
+  assert.ok(at('two').x + at('two').width < at('ten').x)
+  assert.equal(at('two').y, at('ten').y)
+  assert.ok(at('two').y >= obstacle.y + obstacle.height)
+  assert.ok(at('memo').y > at('ten').y + at('ten').height)
+  assert.equal(at('locked'), locked)
+  assert.equal(at('other'), obstacle)
+  assert.deepEqual(state.selectedIds, selectedIds)
+
+  useCanvasStore.setState({ canvasLocked: true })
+  state.layoutSelectionInRows(3)
+  assert.equal(useCanvasStore.getState().items, state.items)
+  useCanvasStore.setState({ canvasLocked: false, selectedIds: [] })
+  state.layoutSelectionInRows(1)
+  assert.equal(useCanvasStore.getState().items, state.items)
 })
 
 test('locked items and a locked canvas reject destructive layout actions', () => {

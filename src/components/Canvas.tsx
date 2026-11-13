@@ -7,6 +7,8 @@ import { useVideoPlaybackManager } from '../hooks/useVideoPlaybackManager'
 import { useVideoSourceBudget } from '../hooks/useVideoSourceBudget'
 import { VideoTile } from './VideoTile'
 import { PrmBriefPopup } from './PrmBriefPopup'
+import { LayoutRowsDialog } from './LayoutRowsDialog'
+import { selectedLayoutTiles } from '../utils/tileLayout'
 import { NoteTile } from './NoteTile'
 import { ImageTile } from './ImageTile'
 import {
@@ -222,7 +224,8 @@ export const Canvas: React.FC = () => {
   const clearSelection  = useCanvasStore((s) => s.clearSelection)
   const selectOne       = useCanvasStore((s) => s.selectOne)
   const setSelection    = useCanvasStore((s) => s.setSelection)
-  const layoutMediaRow  = useCanvasStore((s) => s.layoutMediaRow)
+  const [layoutTileCount, setLayoutTileCount] = useState(0)
+  const lastLayoutRows = useRef(1)
   const sortVideosByFileName = useCanvasStore((s) => s.sortVideosByFileName)
   const gridAlignTiles = useCanvasStore((s) => s.gridAlignTiles)
   const resetViewport   = useCanvasStore((s) => s.resetViewport)
@@ -1457,11 +1460,15 @@ export const Canvas: React.FC = () => {
         return
       }
 
-      // L — layout selected videos + images in a row
-      if (e.code === 'KeyL' && !isTypingTarget(e)) {
+      if (e.code === 'KeyL' && !e.defaultPrevented && !e.repeat && !e.isComposing &&
+          !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+          !isTypingTarget(e) && !document.querySelector('[aria-modal="true"]')) {
+        const state = useCanvasStore.getState()
+        const count = state.canvasLocked ? 0 : selectedLayoutTiles(state.items, state.selectedIds).length
+        if (!count) return
         e.preventDefault()
-        layoutMediaRow()
-        markCanvasCommandContext()
+        setCtxMenu(null)
+        setLayoutTileCount(count)
         return
       }
 
@@ -1669,7 +1676,6 @@ export const Canvas: React.FC = () => {
     addItem,
     removeItems,
     selectOne,
-    layoutMediaRow,
     sortVideosByFileName,
     gridAlignTiles,
     frameAllItemsInViewport,
@@ -2556,6 +2562,16 @@ export const Canvas: React.FC = () => {
           </div>,
           document.body,
         )}
+      {layoutTileCount > 0 && (
+        <LayoutRowsDialog tileCount={layoutTileCount} initialRows={lastLayoutRows.current}
+          onClose={() => setLayoutTileCount(0)}
+          onApply={rows => {
+            useCanvasStore.getState().layoutSelectionInRows(rows)
+            lastLayoutRows.current = rows
+            markCanvasCommandContext()
+            setLayoutTileCount(0)
+          }} />
+      )}
       <PrmBriefPopup />
     </div>
   )
