@@ -31,10 +31,6 @@ import { localPathToMediaUrl, mediaUrlToLocalPath } from '../utils/projectSerial
 import {
   getNoteCreationMetrics,
   getNoteCreationMetricsForText,
-  getNoteFontPx,
-  MAX_NOTE_FONT_PX,
-  MIN_NOTE_FONT_PX,
-  NOTE_FONT_SIZE_OPTIONS,
 } from '../utils/noteCreation'
 import {
   DEFAULT_NOTE_COLOR,
@@ -822,26 +818,6 @@ export const Canvas: React.FC = () => {
     ).filter((id) => state.items.some((item) => item.id === id && !item.locked))
     updateItemsBatch(
       ids.map((id) => ({ id, updates: { fontFamily } })),
-      { recordHistory: true },
-    )
-  }, [updateItemsBatch])
-
-  const applyNoteFontSize = useCallback((targetId: string, fontSize: number) => {
-    const state = useCanvasStore.getState()
-    if (state.canvasLocked) return
-    const selectedNoteIds = state.selectedIds.filter((id) =>
-      state.items.some((item) => item.id === id && item.type === 'note'),
-    )
-    const ids = (
-      selectedNoteIds.length > 0 && selectedNoteIds.includes(targetId)
-        ? selectedNoteIds
-        : [targetId]
-    ).filter((id) => state.items.some((item) => item.id === id && !item.locked))
-    updateItemsBatch(
-      ids.map((id) => ({
-        id,
-        updates: { fontSize, fontSizeTier: undefined },
-      })),
       { recordHistory: true },
     )
   }, [updateItemsBatch])
@@ -2457,25 +2433,6 @@ export const Canvas: React.FC = () => {
                   </>
                 ) : ctxMenu.kind === 'note' ? (
                   <>
-                    <div className="px-2 pt-1 pb-1 text-[11px] text-themeText-400 select-none">Size</div>
-                    <div className="px-2 pb-1">
-                      <select
-                        disabled={ctxItemInteractionLocked}
-                        className="w-full rounded border border-[var(--menu-border)] bg-[var(--app-bg)] px-2 py-1 text-sm text-themeText-100"
-                        value={
-                          ctxNoteItem
-                            ? Math.min(MAX_NOTE_FONT_PX, Math.max(MIN_NOTE_FONT_PX, getNoteFontPx(ctxNoteItem)))
-                            : getNoteFontPx({ fontSizeTier: 'm' })
-                        }
-                        onChange={(e) => applyNoteFontSize(ctxMenu.itemId!, Number(e.target.value))}
-                      >
-                        {NOTE_FONT_SIZE_OPTIONS.map((sizePx) => (
-                          <option key={sizePx} value={sizePx}>
-                            {sizePx} px
-                          </option>
-                        ))}
-                      </select>
-                    </div>
                     <div className="px-2 pt-1 pb-1 text-[11px] text-themeText-400 select-none">Font</div>
                     <div className="px-2 pb-1">
                       <select

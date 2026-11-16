@@ -3,7 +3,7 @@ import { app, shell } from 'electron'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const testDir = path.resolve(__dirname, '../.tmp-note-links-test')
@@ -42,7 +42,10 @@ app.on('browser-window-created', (_event, win) => {
     if (level >= 3) console.error('Renderer:', message)
   })
 })
-await import('../out/main/index.js')
+const repo = path.resolve(__dirname, '..')
+const packaged = process.argv.includes('--packaged')
+if (packaged) Object.defineProperty(process, 'resourcesPath', { value: path.join(repo, 'release/win-unpacked/resources') })
+await import(pathToFileURL(path.join(repo, packaged ? 'release/win-unpacked/resources/app.asar/out/main/index.js' : 'out/main/index.js')).href)
 
 const pause = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms))
 const evaluate = (code) => testWindow.webContents.executeJavaScript(code, true)
@@ -93,6 +96,14 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate('document.querySelectorAll("[data-note-text-view] a").length'), 2)
   assert.equal(await evaluate('getComputedStyle(document.querySelector("[data-note-text-view] a")).cursor'), 'pointer')
   assert.match(await evaluate('getComputedStyle(document.querySelector("[data-note-text-view] a")).textDecorationLine'), /underline/)
+  const textMetrics = selector => evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)})
+    const font = parseFloat(getComputedStyle(el).fontSize)
+    const fits = el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+    return { font, fits, height: el.clientHeight, width: el.clientWidth, scrollHeight: el.scrollHeight, scrollWidth: el.scrollWidth, bodyHeight: el.parentElement.clientHeight }
+  })()`)
+  const legacy = await textMetrics('[data-item-id=link-note] [data-note-text-view]')
+  assert.ok(legacy.fits && legacy.font > 20, JSON.stringify(legacy))
   const beforeClick = await geometry()
   await evaluate('window.__noteDragStarts = 0; window.addEventListener("canvas-history-action", () => { window.__noteDragStarts++ })')
   await click('[data-note-text-view] a:nth-of-type(1)')
@@ -171,6 +182,80 @@ app.whenReady().then(async () => {
   assert.equal(openedUrls.length, 2)
   console.log('PASS: editing mouse selection cannot drag note/open URL; unsupported protocol rejected')
   fs.writeFileSync(path.join(testDir, 'note-links.png'), (await testWindow.webContents.capturePage()).toPNG())
+  // Create a real note with N and exercise content and geometry changes without saving the fixture.
+  await evaluate(`(() => {
+    const canvas = document.getElementById('previewv-canvas-root')
+    canvas.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 550, clientY: 315 }))
+    canvas.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'KeyN', key: 'т' }))
+  })()`)
+  const newNote = '[data-item-id^="note-"]'
+  const editor = newNote + ' textarea'
+  const viewer = newNote + ' [data-note-text-view]'
+  await until(() => evaluate(`document.activeElement?.matches(${JSON.stringify(editor)})`), 'new note editor focused')
+  const replaceText = async text => {
+    await evaluate('document.activeElement.select()')
+    await testWindow.webContents.insertText(text)
+    await until(() => evaluate(`document.activeElement.value === ${JSON.stringify(text)}`), 'new text committed')
+  }
+  const short = 'Готово'
+  await replaceText(short)
+  const shortMetrics = await textMetrics(editor)
+  assert.ok(shortMetrics.fits && shortMetrics.font > 25, JSON.stringify(shortMetrics))
+  const lines = 'Длинная строка с переносами, текстом и пробелами.'
+  const url = 'https://example.test/' + 'very-long-segment'.repeat(40)
+  const long = Array.from({ length: 60 }, () => lines).join('\n') + '\n\n' + url
+  await replaceText(long)
+  const longMetrics = await textMetrics(editor)
+  assert.ok(longMetrics.fits && longMetrics.font < shortMetrics.font && longMetrics.font > 0, JSON.stringify(longMetrics))
+  assert.equal(await evaluate('document.activeElement.selectionStart === document.activeElement.value.length'), true)
+  await evaluate('document.activeElement.blur()')
+  await until(() => evaluate(`document.querySelector(${JSON.stringify(viewer)})?.textContent === ${JSON.stringify(long)}`), 'all text preserved in view')
+  assert.equal((await textMetrics(viewer)).fits, true)
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(viewer + ' a')})?.getAttribute('href')`), url)
+
+  await evaluate(`document.querySelector(${JSON.stringify(newNote + ' button[aria-label="Редактировать заметку"]')}).click()`)
+  await until(() => evaluate(`document.activeElement?.matches(${JSON.stringify(editor)})`), 'reopened editor')
+  await replaceText(short)
+  assert.equal((await textMetrics(editor)).font, shortMetrics.font, 'font grows again after removing text')
+  await evaluate('document.activeElement.blur()')
+  await until(() => evaluate(`!!document.querySelector(${JSON.stringify(viewer)})`), 'short note visible')
+  const originalSize = await textMetrics(viewer)
+  const biggerText = async () => evaluate(`(() => {
+    const node = document.querySelector(${JSON.stringify(viewer)})
+    const before = node.style.fontSize
+    node.style.fontSize = parseFloat(before) + 0.25 + 'px'
+    const overflow = node.scrollWidth > node.clientWidth || node.scrollHeight > node.parentElement.clientHeight
+    node.style.fontSize = before
+    return overflow
+  })()`)
+  assert.ok(await biggerText(), 'fitted size is within a quarter pixel of the largest usable font')
+
+  async function resize(dx, dy) {
+    await evaluate(`(() => {
+      const tile = document.querySelector(${JSON.stringify(newNote)})
+      const handle = tile.parentElement.querySelector('[style*="se-resize"]')
+      const r = handle.getBoundingClientRect()
+      const start = { bubbles: true, cancelable: true, button: 0, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }
+      handle.dispatchEvent(new MouseEvent('mousedown', { ...start, buttons: 1 }))
+      const end = { ...start, clientX: start.clientX + ${dx}, clientY: start.clientY + ${dy} }
+      setTimeout(() => {
+        window.dispatchEvent(new MouseEvent('mousemove', { ...end, buttons: 1 }))
+        setTimeout(() => window.dispatchEvent(new MouseEvent('mouseup', end)), 0)
+      }, 0)
+    })()`)
+  }
+  await resize(200, 130)
+  await until(async () => (await textMetrics(viewer)).font > originalSize.font * 1.3, 'text grows with frame')
+  assert.equal((await textMetrics(viewer)).fits, true)
+  await resize(-280, -210)
+  await until(async () => (await textMetrics(viewer)).font < originalSize.font, 'text shrinks with frame')
+  assert.equal((await textMetrics(viewer)).fits, true)
+  assert.ok(await biggerText())
+  const originalProject = JSON.parse(fs.readFileSync(fixturePath, 'utf8'))
+  assert.equal(originalProject.items[0].fontSize, 20)
+  assert.equal(originalProject.items[0].text, noteText)
+  console.log('PASS: N note fills the frame at the largest fitting size, wraps long text and URLs in edit and view, and adapts to real tile resizing')
+
   if (process.argv.includes('--open-links')) {
     forwardToSystem = true
     for (const url of [webUrl, cerebroUrl]) {

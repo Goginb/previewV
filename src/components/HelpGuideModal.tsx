@@ -180,7 +180,7 @@ const HOTKEY_GROUPS: HotkeyGroup[] = [
       { keys: 'Shift+A', action: 'Сбросить масштаб и позицию холста' },
       ...TILE_SELECTION_HOTKEYS,
       { keys: 'B', action: 'Создать backdrop' },
-      { keys: 'N', action: 'Создать заметку' },
+      { keys: 'N', action: 'Создать заметку. Шрифт автоматически подстраивается под текст и рамку' },
       { keys: '. после Ю', action: 'Открыть поиск по видео' },
       { keys: '\\', action: 'Grid align без наложения' },
       TILE_LAYOUT_HOTKEY,

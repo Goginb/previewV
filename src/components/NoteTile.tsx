@@ -4,7 +4,6 @@ import { useCanvasStore } from '../store/canvasStore'
 import { tileSelectionMode } from '../utils/tileSelection'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
 import { collectLiveDragTargets } from '../utils/liveDragTargets'
-import { MAX_NOTE_FONT_PX, MIN_NOTE_FONT_PX, getNoteFontPx } from '../utils/noteCreation'
 import { getNoteColor, getNoteFontFamilyCss, hexToRgba, mixHexTowardWhite } from '../utils/noteStyle'
 import { splitNoteLinks } from '../utils/noteLinks'
 import type { NoteItem } from '../types'
@@ -28,14 +27,6 @@ function areNoteTilePropsEqual(a: NoteTileProps, b: NoteTileProps): boolean {
 }
 
 const CLICK_SUPPRESS_AFTER_DRAG_MS = 180
-const NOTE_FONT_STEP_DEFAULT = 20
-const NOTE_FONT_STEP_SHIFT = 10
-const NOTE_FONT_STEP_CTRL = 5
-
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
-}
-
 export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidden, isFarZoomMode }: NoteTileProps) {
   const updateItem = useCanvasStore((s) => s.updateItem)
   const updateItemsBatch = useCanvasStore((s) => s.updateItemsBatch)
@@ -48,6 +39,7 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
   const [linkError, setLinkError] = useState(false)
   const textParts = useMemo(() => splitNoteLinks(note.text), [note.text])
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const textViewRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const dragOriginsRef = useRef<Map<string, { x: number; y: number }> | null>(null)
@@ -78,17 +70,18 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
     [note.id, updateItemsBatch],
   )
 
+  const showNavigationPreview = !!isFarZoomMode
+  const editing = isEditing && !showNavigationPreview
+  const hasText = !!note.text.trim()
+
   // New empty notes and explicit editing both focus the plain-text editor.
   useEffect(() => {
-    if (isEditing && !interactionLocked) {
+    if (editing && !interactionLocked) {
       textareaRef.current?.focus()
     }
     if (interactionLocked) setIsEditing(false)
-  }, [interactionLocked, isEditing])
+  }, [interactionLocked, editing])
 
-  const fontPx = getNoteFontPx(note)
-  const canDecreaseFont = fontPx > MIN_NOTE_FONT_PX
-  const canIncreaseFont = fontPx < MAX_NOTE_FONT_PX
   const noteColor = getNoteColor(note.color)
   const fontFamilyCss = getNoteFontFamilyCss(note.fontFamily)
   const noteTextColor = hexToRgba(mixHexTowardWhite(noteColor, 0.84), 0.95)
@@ -102,31 +95,47 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
     ? `0 0 0 2px ${hexToRgba(noteColor, 0.44)}, 0 0 34px ${hexToRgba(noteColor, 0.28)}, 0 24px 48px rgba(0,0,0,0.4)`
     : '0 24px 48px rgba(0,0,0,0.32)'
 
-  // Auto-resize textarea height within body; short text stays vertically centered via flex parent.
-  const adjustHeight = useCallback(() => {
-    const el = textareaRef.current
+  const fitText = useCallback(() => {
     const body = bodyRef.current
-    if (!el || !body) return
-    const maxH = body.clientHeight
-    el.style.maxHeight = `${maxH}px`
-    el.style.height = 'auto'
-    const sh = el.scrollHeight
-    const h = Math.min(sh, maxH)
-    el.style.height = `${Math.ceil(h)}px`
-    el.style.overflowY = sh > maxH ? 'auto' : 'hidden'
-  }, [])
+    const editor = textareaRef.current
+    const text = editor ?? textViewRef.current
+    if (!body || !text || isHidden || !body.clientWidth || !body.clientHeight) return
+    const height = body.clientHeight
+
+    // Measure the actual text box so Chromium accounts for font metrics, links and wrapping.
+    // Client sizes are in canvas units and do not change when the canvas is zoomed.
+    text.style.height = '0px'
+    text.style.overflow = 'hidden'
+    const fits = (quarterPixels: number) => {
+      text.style.fontSize = `${quarterPixels / 4}px`
+      return text.scrollHeight <= height && text.scrollWidth <= text.clientWidth
+    }
+    let low = 1
+    // With line-height 1.25, even a single line cannot fit above this bound.
+    let high = Math.max(low, Math.floor((height + 1) * 4 / 1.25))
+    if (!hasText) high = Math.min(high, 14 * 4)
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      if (fits(middle)) low = middle
+      else high = middle - 1
+    }
+    const fitted = fits(low)
+    text.style.height = `${Math.min(height, text.scrollHeight)}px`
+    // Pathological amounts of text can exceed the browser's smallest measurable font.
+    text.style.overflow = fitted ? 'hidden' : 'auto'
+  }, [hasText, isHidden])
 
   useLayoutEffect(() => {
-    adjustHeight()
-  }, [isEditing, note.text, note.fontSize, note.fontSizeTier, note.fontFamily, note.width, note.height, adjustHeight])
+    fitText()
+  }, [fitText, editing, note.text, fontFamilyCss])
 
   useLayoutEffect(() => {
     const body = bodyRef.current
-    if (!body) return
-    const ro = new ResizeObserver(() => adjustHeight())
-    ro.observe(body)
-    return () => ro.disconnect()
-  }, [adjustHeight])
+    if (!body || isHidden) return
+    const observer = new ResizeObserver(fitText)
+    observer.observe(body)
+    return () => observer.disconnect()
+  }, [fitText, isHidden])
 
   useEffect(() => {
     const el = rootRef.current
@@ -149,8 +158,6 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
     }
   }, [isSelected, note.id, selectOne, selectedIds.length])
   const dragHandleClassName = 'note-root-drag-handle'
-  const notePreviewText = note.text.trim() || 'Empty note'
-  const showNavigationPreview = !!isFarZoomMode
   const startEditing = useCallback(() => {
     if (interactionLocked) return
     selectOne(note.id)
@@ -186,18 +193,6 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
       {part.text}
     </a>
   ) : <React.Fragment key={index}>{part.text}</React.Fragment>)
-  const getFontStep = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
-    if (e.ctrlKey || e.metaKey) return NOTE_FONT_STEP_CTRL
-    if (e.shiftKey) return NOTE_FONT_STEP_SHIFT
-    return NOTE_FONT_STEP_DEFAULT
-  }, [])
-  const updateFontByDelta = useCallback((delta: number) => {
-    if (interactionLocked) return
-    const nextFontPx = clampNumber(fontPx + delta, MIN_NOTE_FONT_PX, MAX_NOTE_FONT_PX)
-    if (nextFontPx === fontPx) return
-    updateItem(note.id, { fontSize: nextFontPx, fontSizeTier: undefined })
-  }, [fontPx, interactionLocked, note.id, updateItem])
-
   return (
     <Rnd
       position={{ x: note.x, y: note.y }}
@@ -372,130 +367,58 @@ export const NoteTile = memo(function NoteTile({ note, scale, isSelected, isHidd
               <path d="m10.5 2.5 3 3-8 8-3.5.5.5-3.5zM9 4l3 3" />
             </svg>
           </button>
-          <button
-            disabled={interactionLocked}
-            className={[
-              'note-no-drag h-5 min-w-[1.25rem] px-1 flex items-center justify-center rounded border text-[10px] font-semibold transition-opacity pointer-events-auto',
-              canDecreaseFont && !interactionLocked ? 'opacity-100 hover:opacity-100' : 'opacity-40 cursor-default',
-            ].join(' ')}
-            title="Decrease text size (20px, Shift 10px, Ctrl 5px)"
-            onMouseDown={(e) => {
-              e.stopPropagation()
-              if (!canDecreaseFont || interactionLocked) return
-              updateFontByDelta(-getFontStep(e))
-            }}
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            style={{
-              color: noteMutedTextColor,
-              background: hexToRgba(noteColor, 0.14),
-              borderColor: hexToRgba(noteColor, 0.24),
-            }}
-          >
-            -
-          </button>
-          <div
-            className="note-no-drag min-w-[2.75rem] px-1.5 text-[9px] font-semibold text-center select-none"
-            style={{ color: noteMutedTextColor }}
-          >
-            {fontPx}px
-          </div>
-          <button
-            disabled={interactionLocked}
-            className={[
-              'note-no-drag h-5 min-w-[1.25rem] px-1 flex items-center justify-center rounded border text-[10px] font-semibold transition-opacity pointer-events-auto',
-              canIncreaseFont && !interactionLocked ? 'opacity-100 hover:opacity-100' : 'opacity-40 cursor-default',
-            ].join(' ')}
-            title="Increase text size (20px, Shift 10px, Ctrl 5px)"
-            onMouseDown={(e) => {
-              e.stopPropagation()
-              if (!canIncreaseFont || interactionLocked) return
-              updateFontByDelta(getFontStep(e))
-            }}
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            style={{
-              color: noteMutedTextColor,
-              background: hexToRgba(noteColor, 0.14),
-              borderColor: hexToRgba(noteColor, 0.24),
-            }}
-          >
-            +
-          </button>
         </div>
 
-        {/* Text area wrapper for vertical centering */}
-        <div
-          ref={bodyRef}
-          className="flex-1 min-h-0 w-full flex items-center justify-center px-2.5 pb-2.5 overflow-hidden"
-        >
-          {showNavigationPreview && (
-            <div className="w-full text-center select-none">
+        <div className="flex min-h-0 w-full flex-1 flex-col px-2.5 pb-2.5">
+          <div ref={bodyRef} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden [contain:layout]">
+            {!editing ? (
               <div
-                className="mx-auto max-w-full whitespace-pre-wrap break-words"
-                style={{
-                  fontSize: `${Math.max(12, Math.min(fontPx, 20))}px`,
-                  lineHeight: 1.45,
-                  color: noteTextColor,
-                  fontFamily: fontFamilyCss,
+                ref={textViewRef}
+                data-note-text-view="true"
+                className={'w-full min-w-0 max-h-full shrink-0 whitespace-pre-wrap text-center leading-tight ' +
+                  (showNavigationPreview ? 'select-none' : 'note-no-drag cursor-text')}
+                style={{ fontFamily: fontFamilyCss, color: noteTextColor, overflowWrap: 'anywhere' }}
+                onMouseDown={showNavigationPreview ? undefined : (e) => {
+                  e.stopPropagation()
+                  if (tileSelectionMode(e) !== 'replace') handleSelect(e)
+                }}
+                onDoubleClick={showNavigationPreview ? undefined : (e) => e.stopPropagation()}
+                onClick={showNavigationPreview ? undefined : (e) => {
+                  e.stopPropagation()
+                  if (tileSelectionMode(e) === 'replace') startEditing()
                 }}
               >
-                {note.text.trim() ? renderText() : notePreviewText}
+                {hasText ? renderText() : note.text || 'Type a note…'}
               </div>
-            </div>
-          )}
-          {!showNavigationPreview && !isEditing && (
-            <div
-              className="note-no-drag w-full max-h-full overflow-y-auto whitespace-pre-wrap text-center leading-relaxed cursor-text"
-              data-note-text-view="true"
-              style={{ fontSize: `${fontPx}px`, fontFamily: fontFamilyCss, color: noteTextColor, overflowWrap: 'anywhere' }}
-              onMouseDown={(e) => {
-                e.stopPropagation()
-                if (tileSelectionMode(e) !== 'replace') handleSelect(e)
-              }}
-              onDoubleClick={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation()
-                if (tileSelectionMode(e) === 'replace') startEditing()
-              }}
-            >
-              {note.text ? renderText() : 'Type a note…'}
-            </div>
-          )}
-          {isEditing && !showNavigationPreview && <textarea
-            ref={textareaRef}
-            readOnly={interactionLocked}
-            className={[
-              'note-no-drag w-full max-h-full resize-none bg-transparent text-center',
-              'outline-none leading-relaxed',
-            ].join(' ')}
-            value={note.text}
-            onChange={(e) => {
-              updateItem(note.id, { text: e.target.value })
-              adjustHeight()
-            }}
-            onFocus={() => selectOne(note.id)}
-            onBlur={() => setIsEditing(false)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.stopPropagation()
-                e.currentTarget.blur()
-              }
-            }}
-            onMouseDown={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            placeholder="Type a note…"
-            style={{
-              display: showNavigationPreview ? 'none' : undefined,
-              fontSize: `${fontPx}px`,
-              fontFamily: fontFamilyCss,
-              color: noteTextColor,
-              caretColor: noteTextColor,
-              overflowWrap: 'anywhere',
-            }}
-            rows={1}
-            spellCheck={false}
-          />}
+            ) : (
+              <textarea
+                ref={textareaRef}
+                readOnly={interactionLocked}
+                className="note-no-drag w-full min-w-0 max-h-full shrink-0 resize-none bg-transparent p-0 text-center leading-tight outline-none"
+                value={note.text}
+                onChange={(e) => updateItem(note.id, { text: e.target.value })}
+                onFocus={() => selectOne(note.id)}
+                onBlur={() => setIsEditing(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    e.currentTarget.blur()
+                  }
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                placeholder="Type a note…"
+                style={{
+                  fontFamily: fontFamilyCss,
+                  color: noteTextColor,
+                  caretColor: noteTextColor,
+                  overflowWrap: 'anywhere',
+                }}
+                rows={1}
+                spellCheck={false}
+              />
+            )}
+          </div>
         </div>
         {linkError && <div role="alert" className="note-no-drag px-2 pb-1 text-center text-[11px] text-amber-300">
           Не удалось открыть ссылку через системный обработчик.

@@ -14,16 +14,10 @@ function clampNumber(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-export const MIN_NOTE_FONT_PX = 10
-export const MAX_NOTE_FONT_PX = 100
+const MIN_NOTE_FONT_PX = 10
 
 /** Fixed px for note body text tiers (S / M / L). */
 export const NOTE_FONT_TIER_PX: Record<NoteFontSizeTier, number> = { s: 10, m: 14, l: 28 }
-export const NOTE_FONT_SIZE_OPTIONS: ReadonlyArray<number> = Array.from(
-  { length: MAX_NOTE_FONT_PX - MIN_NOTE_FONT_PX + 1 },
-  (_, index) => MIN_NOTE_FONT_PX + index,
-)
-
 export function nearestNoteFontTier(px: number): NoteFontSizeTier {
   let best: NoteFontSizeTier = 'm'
   let bestD = Infinity
@@ -35,16 +29,6 @@ export function nearestNoteFontTier(px: number): NoteFontSizeTier {
     }
   }
   return best
-}
-
-export function getNoteFontPx(note: { fontSize?: number; fontSizeTier?: NoteFontSizeTier }): number {
-  if (note.fontSizeTier !== undefined) return NOTE_FONT_TIER_PX[note.fontSizeTier]
-  return Math.round(clampNumber(note.fontSize ?? NOTE_FONT_TIER_PX.m, MIN_NOTE_FONT_PX, MAX_NOTE_FONT_PX))
-}
-
-export function getNoteFontTier(note: { fontSize?: number; fontSizeTier?: NoteFontSizeTier }): NoteFontSizeTier {
-  if (note.fontSizeTier !== undefined) return note.fontSizeTier
-  return nearestNoteFontTier(note.fontSize ?? NOTE_FONT_TIER_PX.m)
 }
 
 export function getNoteCreationMetrics(scale: number): {
