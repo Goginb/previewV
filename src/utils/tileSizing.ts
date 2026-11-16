@@ -1,6 +1,6 @@
 /** Макс. длинная сторона области контента (видео / картинка) в обычном режиме */
 export const MAX_MEDIA_LONG_SIDE = 640
-/** В режиме рисования (F4) — чуть крупнее */
+/** В режиме рисования — чуть крупнее */
 export const MAX_EDIT_LONG_SIDE = 800
 
 export const VIDEO_TITLE_H = 24

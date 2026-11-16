@@ -7,7 +7,6 @@ import { imageExportRegistry } from '../utils/imageExportRegistry'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
 import { collectLiveDragTargets } from '../utils/liveDragTargets'
 import { imageDrawRedoRegistry } from '../utils/imageDrawRedoRegistry'
-import { imageDrawBakeRegistry } from '../utils/imageDrawBakeRegistry'
 import { imageTileEditSize, imageTileViewSize } from '../utils/tileSizing'
 import type { ImageItem } from '../types'
 
@@ -491,17 +490,6 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
     redoStack.current = []
   }, [])
 
-  useEffect(() => {
-    imageDrawBakeRegistry.set(item.id, () => {
-      if (!isEditing) return false
-      handleBake()
-      return true
-    })
-    return () => {
-      imageDrawBakeRegistry.delete(item.id)
-    }
-  }, [item.id, isEditing, handleBake])
-
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <Rnd
@@ -657,7 +645,7 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
               <span className="text-[10px] text-zinc-400 truncate flex-1 min-w-0" title={item.fileName ?? 'Image'}>
                 {item.fileName ?? (item.sourceVideoId ? 'Frame' : 'Image')}
               </span>
-              <span className="text-[9px] text-zinc-500 shrink-0">F4 — draw</span>
+              <span className="text-[9px] text-zinc-500 shrink-0">F3 — draw</span>
             </>
           )}
 

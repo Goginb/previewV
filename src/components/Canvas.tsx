@@ -21,7 +21,6 @@ import { tileSelectionMode, type SelectionMode } from '../utils/tileSelection'
 import { frameStepDirectionForKey, videoFrameStepRegistry } from '../utils/videoFrameStep'
 import { imageDrawUndoRegistry } from '../utils/imageDrawUndoRegistry'
 import { imageDrawRedoRegistry } from '../utils/imageDrawRedoRegistry'
-import { imageDrawBakeRegistry } from '../utils/imageDrawBakeRegistry'
 import { imageExportRegistry } from '../utils/imageExportRegistry'
 import { flushImageAnnotations } from '../utils/flushImageAnnotations'
 import { importImageFile, isRasterImportFile } from '../utils/imageImport'
@@ -123,10 +122,11 @@ const DEFAULT_VIDEO_UI_COLOR = DEFAULT_SELECTION_VIDEO_UI_COLOR
 
 const MARQUEE_CLICK_THRESHOLD = 4
 
-function captureVideoFrame(video: HTMLVideoElement): { dataUrl: string; width: number; height: number } {
+function captureVideoFrame(video: HTMLVideoElement): { dataUrl: string; width: number; height: number } | null {
+  const vw = video.videoWidth
+  const vh = video.videoHeight
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !vw || !vh) return null
   const maxDim = 1920
-  const vw = video.videoWidth || 640
-  const vh = video.videoHeight || 360
   const ratio = Math.min(1, maxDim / Math.max(vw, vh))
   const w = Math.round(vw * ratio)
   const h = Math.round(vh * ratio)
@@ -1585,20 +1585,30 @@ export const Canvas: React.FC = () => {
         return
       }
 
-      if (e.code === 'F3') {
+      if (e.code === 'F3' && !e.defaultPrevented && !e.isComposing &&
+          !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey &&
+          !isTypingTarget(e) && !document.querySelector('[aria-modal="true"]')) {
         e.preventDefault()
+        if (e.repeat) return
         const state = useCanvasStore.getState()
         if (state.canvasLocked) return
-        const ids   = new Set(state.selectedIds)
+
+        const ids = new Set(state.selectedIds)
+        const item = ids.size === 1 ? state.items.find(item => ids.has(item.id)) : undefined
+        if (item?.type === 'image') {
+          state.setImageEditModeId(item.id)
+          return
+        }
         const selected = state.items.find(
-          (i) => i.type === 'video' && ids.has(i.id),
-        ) as VideoItem | undefined
+          (item): item is VideoItem => item.type === 'video' && ids.has(item.id),
+        )
         if (!selected) return
 
         const video = videoRegistry.get(selected.id)
         if (!video) return
 
         const cap = captureVideoFrame(video)
+        if (!cap) return
         const box = imageTileViewSize(cap.width, cap.height)
 
         const siblings = state.items.filter(
@@ -1627,22 +1637,6 @@ export const Canvas: React.FC = () => {
         }
         addItem(img)
         selectOne(img.id)
-      }
-
-      if (e.code === 'F4' && !isTypingTarget(e)) {
-        e.preventDefault()
-        const state = useCanvasStore.getState()
-        if (state.selectedIds.length !== 1) return
-        const sid = state.selectedIds[0]
-        const it = state.items.find((i) => i.id === sid)
-        if (!it || it.type !== 'image' || state.canvasLocked || it.locked) return
-        if (state.imageEditModeId === sid) {
-          const bake = imageDrawBakeRegistry.get(sid)
-          if (bake?.()) return
-          state.setImageEditModeId(null)
-          return
-        }
-        state.setImageEditModeId(sid)
       }
     }
 
@@ -2115,7 +2109,7 @@ export const Canvas: React.FC = () => {
               Видео: MP4, WebM, MOV… · Изображения: JPEG, PNG, TIFF, EXR, DPX…
             </p>
             <p className="text-xs mt-3 opacity-40">
-              Ctrl+A · A · Ctrl+O · Ctrl+B · L · B · \ · N / F3 · F4
+              Ctrl+A · A · Ctrl+O · Ctrl+B · L · B · \ · N / F3
             </p>
           </div>
         </div>
@@ -2398,6 +2392,7 @@ export const Canvas: React.FC = () => {
                         const vid = videoRegistry.get(ctxMenu.itemId!)
                         if (!vid) return
                         const cap = captureVideoFrame(vid)
+                        if (!cap) return
                         const { x: sx, y: sy } = lastMouseScreen.current
                         const { x: vx, y: vy, scale } = state.viewport
                         const worldX = (sx - vx) / scale
@@ -2459,7 +2454,7 @@ export const Canvas: React.FC = () => {
                       setCtxMenu(null)
                     }}
                   >
-                    Draw mode (F4)
+                    Draw mode (F3)
                   </button>
                 )}
                 <div className="h-px my-1 mx-1" style={{ background: 'var(--theme-divider)' }} />

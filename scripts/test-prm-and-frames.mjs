@@ -221,6 +221,8 @@ app.whenReady().then(async () => {
     await until(() => evaluate(`document.activeElement?.tagName === 'TEXTAREA'`),'note editor focused')
     await selectClip(0,true)
     assert.equal(await evaluate(`document.activeElement?.tagName`),'TEXTAREA')
+    assert.equal(await press('F3', 'F3'), false, 'F3 does not capture while editing text')
+    assert.equal(await evaluate(`document.querySelectorAll('[data-image-tile-root]').length`), 0)
     const editFrames=await frameNumbers()
     await evaluate(`(() => {const t=document.activeElement;t.setSelectionRange(t.value.length,t.value.length);return true})()`)
     for (const [code,key,shift] of [['Comma',',',false],['Period','.',false],['Comma','б',false],['Period','ю',false],['Comma','<',true],['Period','>',true]]) await typeNative(code,key,shift)
@@ -240,6 +242,8 @@ app.whenReady().then(async () => {
     const helpFrames=await frameNumbers()
     const importantText=await evaluate(`document.querySelector('[data-important-hotkeys-modal]').textContent`)
     for(const text of [', / Б / <','. / Ю / >','Предыдущий кадр','Следующий кадр']) assert.ok(importantText.includes(text))
+    assert.match(importantText, /Видео — снять кадр; изображение — открыть рисование/)
+    assert.doesNotMatch(importantText, /\bF4\b/)
     await press('Period','.'); assert.deepEqual(await frameNumbers(),helpFrames)
     await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`)
     fs.writeFileSync(path.join(taskDir,'frame-hotkeys-help.png'),(await win.webContents.capturePage()).toPNG())
@@ -250,6 +254,8 @@ app.whenReady().then(async () => {
     await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Хоткеи').click()`)
     const guideText=await evaluate(`document.querySelector('[data-previewv-modal=true]').textContent`)
     for(const text of [', / Б / <','. / Ю / >','Предыдущий кадр','Следующий кадр']) assert.ok(guideText.includes(text))
+    assert.match(guideText, /Ещё F3 — рисование/)
+    assert.doesNotMatch(guideText, /\bF4\b/)
     await press('Comma',','); assert.deepEqual(await frameNumbers(),helpFrames)
     await press('Escape','Escape'); await until(() => evaluate(`!document.getElementById('help-guide-title')`),'guide closed')
     console.log('PASS: native punctuation/Russian input in notes and search is preserved; frame keys appear in guide and Shift+H and do not seek behind modals')
@@ -349,6 +355,72 @@ app.whenReady().then(async () => {
     assert.equal(scans[1].payload.lastVersionOnly, false); assert.equal(scans[1].result.length, 4)
     assert.equal(fs.readFileSync(projectPath, 'utf8'), originalProject)
     console.log('PASS: checked PRM imports latest 3, unchecked imports all 4, preserves PROMO variant and the original project')
+    await selectClip(0)
+    await until(() => evaluate(`document.querySelector('[data-item-id="clip-0"] video').readyState >= 2`), 'ready to capture')
+    assert.equal(await press('F3', 'F3'), true)
+    const captured = '[data-image-tile-root][data-tile-selected=true]'
+    const drawingTools = ' button[title^="Pencil"]'
+    await until(() => evaluate(`document.querySelector('${captured} img')?.naturalWidth === 320`), 'captured frame selected and decoded')
+    assert.equal(await evaluate(`document.querySelectorAll('[data-image-tile-root]').length`), 1)
+    assert.match(await evaluate(`document.querySelector('${captured}').textContent`), /F3 — draw/)
+    assert.equal(await evaluate(`!!document.querySelector('${captured}${drawingTools}')`), false)
+    const frameSrc = await evaluate(`document.querySelector('${captured} img').src`)
+    assert.match(frameSrc, /^data:image\/png;base64,/)
+    assert.equal(await evaluate(`(() => {
+      const img = document.querySelector('${captured} img')
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0)
+      return ctx.getImageData(5, 5, 1, 1).data[3] === 255
+    })()`), true, 'real frame has opaque pixels')
+
+    await press('F3', 'F3', { repeat: true })
+    assert.equal(await evaluate(`!!document.querySelector('${captured}${drawingTools}')`), false, 'holding F3 does not open drawing')
+    assert.equal(await press('F4', 'F4'), false)
+    assert.equal(await evaluate(`!!document.querySelector('${captured}${drawingTools}')`), false)
+    await press('F3', 'F3')
+    await until(() => evaluate(`!!document.querySelector('${captured}${drawingTools}')`), 'second F3 opens drawing')
+    await press('F3', 'F3')
+    assert.equal(await evaluate(`!!document.querySelector('${captured}${drawingTools}')`), true, 'F3 keeps editor open')
+    await until(() => evaluate(`(() => {
+      const canvas = document.querySelector('${captured} canvas')
+      return document.querySelector('${captured} img')?.naturalWidth > 0 &&
+        canvas?.width > 0 && canvas.width === canvas.parentElement.clientWidth
+    })()`), 'drawing surface ready')
+    await evaluate(`(() => {
+      const canvas = document.querySelector('${captured} canvas')
+      const r = canvas.getBoundingClientRect()
+      const start = { bubbles: true, cancelable: true, buttons: 1, button: 0, clientX: r.x + r.width / 3, clientY: r.y + r.height / 3 }
+      canvas.dispatchEvent(new MouseEvent('mousedown', start))
+      canvas.dispatchEvent(new MouseEvent('mousemove', { ...start, clientX: start.clientX + 40 }))
+      canvas.dispatchEvent(new MouseEvent('mouseup', { ...start, buttons: 0 }))
+    })()`)
+    assert.equal(await evaluate(`(() => {
+      const canvas = document.querySelector('${captured} canvas')
+      const ctx = canvas.getContext('2d')
+      return ctx.getImageData(Math.floor(canvas.width / 3), Math.floor(canvas.height / 3), 1, 1).data[3] > 0
+    })()`), true, 'drawing adds an overlay stroke')
+    await evaluate(`document.querySelector('${captured} button[title^="Bake"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`)
+    await until(() => evaluate(`!document.querySelector('${captured}${drawingTools}') && document.querySelector('${captured} img')?.src !== ${JSON.stringify(frameSrc)}`), 'Bake closes editor and keeps the stroke')
+
+    await evaluate(`(async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 160; canvas.height = 100
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = '#208e5b'; ctx.fillRect(0, 0, 160, 100)
+      const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+      const files = new DataTransfer()
+      files.items.add(new File([png], 'standalone.png', { type: 'image/png' }))
+      document.getElementById('previewv-canvas-root').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: 200, clientY: 300, dataTransfer: files }))
+    })()`)
+    await until(() => evaluate(`!!document.querySelector('[data-image-tile-root] [title="standalone.png"]')`), 'standalone image imported')
+    const standalone = await evaluate(`document.querySelector('[data-image-tile-root] [title="standalone.png"]').closest('[data-item-id]').dataset.itemId`)
+    await clickTile(standalone)
+    await press('F3', 'F3')
+    await until(() => evaluate(`!!document.querySelector('[data-item-id="${standalone}"]${drawingTools}')`), 'F3 opens drawing on imported image')
+    assert.equal(await evaluate(`document.querySelectorAll('[data-image-tile-root]').length`), 2)
+    console.log('PASS: F3 captures and selects a real frame, next F3 draws, imported images open directly, Bake keeps strokes, and F4 does nothing')
     clearTimeout(timeout); app.exit(0)
   } catch (error) {
     console.error(error)
