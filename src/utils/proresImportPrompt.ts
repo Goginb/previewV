@@ -26,6 +26,7 @@ async function requestGenerateProxyConfirmation(
 export async function shouldGenerateProxiesForImport(
   videoPaths: string[],
   projectPath: string | null,
+  parallel = false,
 ): Promise<boolean> {
   const api = window.electronAPI?.projectAPI
   if (!api?.inspectVideoSources) return false
@@ -36,7 +37,7 @@ export async function shouldGenerateProxiesForImport(
   preload.setProgress(8, 'Checking imported videos (ProRes / MJPEG)...', 'Inspecting Videos')
 
   try {
-    const inspected = await api.inspectVideoSources({ paths: videoPaths, projectPath })
+    const inspected = await api.inspectVideoSources({ paths: videoPaths, projectPath, parallel })
     const missingProxyEntries = inspected.filter(
       (entry) => (entry.isProres || entry.isMjpeg) && !entry.hasProxy,
     )

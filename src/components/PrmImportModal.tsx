@@ -5,7 +5,9 @@ import { defaultVideoTileSizeForNew } from '../utils/tileSizing'
 import { shouldGenerateProxiesForImport } from '../utils/proresImportPrompt'
 import type { CanvasItem } from '../types'
 import { StudioImportPathFields } from './StudioImportPathFields'
-import type { CerebroBrief } from '../utils/cerebroBrief'
+import type { CerebroBrief, PrmBriefResult } from '../utils/cerebroBrief'
+import { isVideoFilePath } from '../utils/mediaFileExtensions'
+import { mapConcurrent } from '../utils/mapConcurrent'
 
 export const PrmImportModal: React.FC = () => {
   const {
@@ -23,6 +25,7 @@ export const PrmImportModal: React.FC = () => {
   const [isScanning, setIsScanning] = useState(false)
   const [loadingLabel, setLoadingLabel] = useState('Поиск…')
   const [importLastVersionOnly, setImportLastVersionOnly] = useState(true)
+  const [wholeProject, setWholeProject] = useState(false)
   
   const [pathReady, setPathReady] = useState(false)
 
@@ -33,43 +36,46 @@ export const PrmImportModal: React.FC = () => {
       const api = window.electronAPI?.projectAPI
       if (!api || !pathReady) return
 
-      const paths = await api.scanPrm({
-        year: prmYear,
-        project: prmProject,
+      const scope = { year: prmYear, project: prmProject, lastVersionOnly: importLastVersionOnly }
+      const episode = prmEpisode || undefined
+      const groups = wholeProject ? await api.scanPrmProject(scope) : [{
         scene: prmScene,
-        ...(prmEpisode ? { episode: prmEpisode } : {}),
-        priorities: [],
-        lastVersionOnly: importLastVersionOnly,
-      })
+        episode,
+        paths: await api.scanPrm({ ...scope, scene: prmScene, episode, priorities: [] }),
+      }]
 
-      if (paths.length === 0) {
-        alert('PRM файлы не найдены.')
-        setIsScanning(false)
+      const paths = groups.flatMap(group => group.paths)
+      if (!paths.length) {
+        alert(wholeProject ? 'В папках _prm выбранного проекта нет медиафайлов.' : 'PRM файлы не найдены.')
         return
       }
 
       setLoadingLabel('Загрузка ТЗ…')
-      const fileNames = paths.map(p => p.split(/[/\\]/).pop() || '')
-      let briefs: Record<string, CerebroBrief> = {}
+      const fileNameOf = (filePath: string) => filePath.split(/[/\\]/).pop() || 'Media'
+      const requests = groups.map(group => ({
+        scene: group.scene,
+        ...(group.episode ? { episode: group.episode } : {}),
+        fileNames: group.paths.map(fileNameOf),
+      }))
+      let results: PrmBriefResult[] = []
       try {
-        const result = await api.importPrmBriefs({
-          project: prmProject, scene: prmScene,
-          ...(prmEpisode ? { episode: prmEpisode } : {}),
-          fileNames,
-        })
-        briefs = result.briefs
+        results = wholeProject
+          ? await api.importPrmProjectBriefs({ project: prmProject, scopes: requests })
+          : [await api.importPrmBriefs({ project: prmProject, ...requests[0] })]
       } catch {
-        // Briefs are optional: an IPC failure must not prevent media import.
-        const importedAt = new Date().toISOString()
-        for (const fileName of fileNames) {
-          briefs[fileName] = { status: 'error', shot: fileName, text: '', importedAt }
-        }
+        // Media still imports if Cerebro is unavailable.
       }
+      const importedAt = new Date().toISOString()
+      const files = groups.flatMap((group, index) => group.paths.map((path, fileIndex) => {
+        const name = requests[index].fileNames[fileIndex]
+        const brief: CerebroBrief = results[index]?.briefs[name] ?? { status: 'error', shot: name, text: '', importedAt }
+        return { path, name, brief }
+      }))
       setLoadingLabel('Импорт…')
       const state = useCanvasStore.getState()
       const { viewport } = state
-      const videoPaths = paths.filter((p) => /\.(mp4|webm|mov|mkv|avi|m4v|ogv)$/i.test(p))
-      const generateProxy = await shouldGenerateProxiesForImport(videoPaths, state.currentProjectPath)
+      const videoPaths = paths.filter(isVideoFilePath)
+      const generateProxy = await shouldGenerateProxiesForImport(videoPaths, state.currentProjectPath, wholeProject)
       
       // Place new items below existing content, or at screen center if canvas is empty
       const ROW_GAP = 40
@@ -92,64 +98,72 @@ export const PrmImportModal: React.FC = () => {
         startY = cy
       }
 
-      const newItems: CanvasItem[] = []
-      let i = 0
-
-      for (const p of paths) {
-        const isVid = /\.(mp4|webm|mov|mkv|avi|m4v|ogv)$/i.test(p)
-        const fileName = p.split(/[/\\]/).pop() || 'Media'
-        if (isVid) {
-          const resolved = await api.resolveVideoSource(p, {
-            projectPath: state.currentProjectPath,
-            generateProxy,
-          })
-          const dim = defaultVideoTileSizeForNew()
-          const dw = dim.width
-          const dh = dim.height
-          newItems.push({
-            type: 'video',
-            id: `tile-${Date.now()}-${i}`,
-            srcUrl: resolved.srcUrl,
-            fileName,
-            ...(briefs[fileName] ? { cerebroBrief: briefs[fileName] } : {}),
-            sourceFilePath: resolved.sourceFilePath,
-            ...(resolved.proxyFilePath ? { proxyFilePath: resolved.proxyFilePath } : {}),
-            ...(resolved.proxyForSourcePath ? { proxyForSourcePath: resolved.proxyForSourcePath } : {}),
-            x: startX + i * (dw + 40),
-            y: startY,
-            width: dw,
-            height: dh,
-          })
-        } else {
-          try {
-            const resolved = await api.resolveImageSource(p)
-            newItems.push({
-              type: 'image',
-              id: `img-${Date.now()}-${i}`,
-              srcUrl: resolved.srcUrl,
-              storage: resolved.storage,
-              sourceVideoId: '',
-              fileName,
-              ...(briefs[fileName] ? { cerebroBrief: briefs[fileName] } : {}),
-              sourceFilePath: resolved.sourceFilePath,
-              projectAssetPath: resolved.projectAssetPath,
-              naturalWidth: resolved.naturalWidth,
-              naturalHeight: resolved.naturalHeight,
-              x: startX + i * (resolved.width + 40),
-              y: startY,
-              width: resolved.width,
-              height: resolved.height,
+      let processed = 0
+      const resolvedItems = await mapConcurrent(files, wholeProject && !generateProxy ? 4 : 1, async (file, index): Promise<CanvasItem | null> => {
+        const { path, name: fileName, brief: cerebroBrief } = file
+        try {
+          if (isVideoFilePath(path)) {
+            const resolved = await api.resolveVideoSource(path, {
+              projectPath: state.currentProjectPath,
+              generateProxy,
             })
-          } catch (err) {
-            console.error('Failed to resolve image:', p, err)
+            return {
+              type: 'video',
+              id: `tile-${Date.now()}-${index}`,
+              srcUrl: resolved.srcUrl,
+              fileName,
+              cerebroBrief,
+              sourceFilePath: resolved.sourceFilePath,
+              ...(resolved.proxyFilePath ? { proxyFilePath: resolved.proxyFilePath } : {}),
+              ...(resolved.proxyForSourcePath ? { proxyForSourcePath: resolved.proxyForSourcePath } : {}),
+              x: 0, y: 0, ...defaultVideoTileSizeForNew(),
+            }
           }
+          const resolved = await api.resolveImageSource(path)
+          return {
+            type: 'image',
+            id: `img-${Date.now()}-${index}`,
+            srcUrl: resolved.srcUrl,
+            storage: resolved.storage,
+            sourceVideoId: '',
+            fileName,
+            cerebroBrief,
+            sourceFilePath: resolved.sourceFilePath,
+            projectAssetPath: resolved.projectAssetPath,
+            naturalWidth: resolved.naturalWidth,
+            naturalHeight: resolved.naturalHeight,
+            x: 0, y: 0, width: resolved.width, height: resolved.height,
+          }
+        } catch (err) {
+          console.error('Failed to resolve PRM media:', path, err)
+          return null
+        } finally {
+          processed++
+          if (wholeProject) setLoadingLabel(`Импорт… ${processed}/${files.length}`)
         }
-        i++
-      }
+      })
 
-      state.addItems(newItems)
-      state.setSelection(newItems.map((it) => it.id))
-      setPrmModalOpen(false)
+      const newItems = resolvedItems.filter((item): item is CanvasItem => item !== null)
+      let x = startX, y = startY, rowHeight = 0
+      newItems.forEach((item, index) => {
+        if (wholeProject && index > 0 && index % 8 === 0) {
+          x = startX
+          y += rowHeight + ROW_GAP
+          rowHeight = 0
+        }
+        item.x = x
+        item.y = y
+        x += item.width + ROW_GAP
+        rowHeight = Math.max(rowHeight, item.height)
+      })
+
+      if (newItems.length) {
+        state.addItems(newItems)
+        state.setSelection(newItems.map((it) => it.id))
+        setPrmModalOpen(false)
+      }
+      const skipped = files.length - newItems.length
+      if (skipped) alert(`Импортировано: ${newItems.length} из ${files.length}. Не удалось открыть файлов: ${skipped}.`)
     } catch (err: any) {
       alert(err?.message || String(err))
     } finally {
@@ -183,7 +197,7 @@ export const PrmImportModal: React.FC = () => {
         <StudioImportPathFields kind="prm"
           year={prmYear} project={prmProject} episode={prmEpisode} scene={prmScene}
           setYear={setPrmYear} setProject={setPrmProject} setEpisode={setPrmEpisode} setScene={setPrmScene}
-          disabled={isScanning} onReadyChange={setPathReady}
+          wholeProject={wholeProject} disabled={isScanning} onReadyChange={setPathReady}
         />
 
         <section className="mb-4 space-y-2">
@@ -199,6 +213,19 @@ export const PrmImportModal: React.FC = () => {
           </label>
           <p className="text-[11px] text-themeText-400 leading-tight">
             Когда включено, импортируется последняя версия каждого ролика. Снимите флажок, чтобы импортировать все версии.
+          </p>
+          <label className="flex items-center gap-2 pt-1 text-xs text-themeText-200 select-none">
+            <input data-prm-whole-project
+              disabled={isScanning}
+              type="checkbox"
+              checked={wholeProject}
+              onChange={e => setWholeProject(e.target.checked)}
+              className="h-4 w-4 rounded border-[var(--menu-border)] bg-[var(--app-bg)] accent-teal-500"
+            />
+            Весь проект
+          </label>
+          <p className="text-[11px] leading-tight text-themeText-400">
+            Собрать ПРМ из всех сцен и серий проекта.
           </p>
         </section>
 

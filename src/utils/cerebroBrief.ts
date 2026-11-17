@@ -10,6 +10,10 @@ export interface CerebroBrief {
 }
 export interface PrmBriefRequest { project: string; episode?: string; scene: string; fileNames: string[] }
 export interface PrmBriefResult { briefs: Record<string, CerebroBrief>; warning?: string }
+export interface PrmProjectBriefRequest {
+  project: string
+  scopes: Array<Omit<PrmBriefRequest, 'project'>>
+}
 
 export function validateCerebroBrief(value: unknown): CerebroBrief | undefined {
   if (!value || typeof value !== 'object') return undefined

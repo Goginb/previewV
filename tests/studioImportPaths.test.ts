@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { getStudioImportLayout, getStudioScenes, getStudioYears, resolveStudioMediaDirectories, studioMediaDirectory } from '../electron/main/studioImportPaths'
 import { scanDailiesFolder } from '../electron/main/dailiesScanner'
-import { scanPrmFolder } from '../electron/main/prmScanner'
+import { scanPrmFolder, scanPrmProject } from '../electron/main/prmScanner'
 import { formatStudioImportPath } from '../src/utils/studioImportPath'
 
 async function fixture() {
@@ -84,4 +84,34 @@ test('studio import rejects traversal in every user selected path segment', asyn
     assert.throws(() => studioMediaDirectory(invalid, 'prm'), /Некорректный/)
     await assert.rejects(getStudioImportLayout(invalid.year, invalid.project === '../Other' ? invalid.project : '..'), /Некорректный/)
   }
+})
+
+test('whole project PRM scan walks film and series scopes, includes nested media, and filters versions per scene', async () => {
+  const f = await fixture()
+  try {
+    const { root } = f
+    await f.scene('Film', 'TTL')
+    const film = await scanPrmProject({ year: '2026', project: 'Film', lastVersionOnly: true }, root)
+    assert.deepEqual(film.map(({ episode, scene, paths }) => [episode, scene, path.basename(paths[0])]), [
+      [undefined, 'JMP', 'SH_0010_prm_v010.mov'], [undefined, 'TTL', 'SH_0010_prm_v010.mov'],
+    ])
+
+    const nested = path.join(root, '2026', 'Show', 'episodes', 'ep_15', 'NRV', '_prm', 'shot', 'renders')
+    await fs.mkdir(nested, { recursive: true })
+    await fs.writeFile(path.join(nested, 'still.png'), '')
+    await fs.writeFile(path.join(nested, 'notes.txt'), '')
+    const archive = path.join(root, '2026', 'Show', 'episodes', '_archive', 'OLD', '_prm')
+    await fs.writeFile(path.join(archive, 'outside.mov'), '')
+    const scope = { year: '2026', project: 'Show', lastVersionOnly: true }
+    const series = await scanPrmProject(scope, root)
+    assert.deepEqual(series.map(({ episode, scene, paths }) => [episode, scene, paths.length]), [
+      ['ep_02', 'NRV', 1], ['ep_15', 'NRV', 2], ['ep_15', 'TTL', 1],
+    ])
+    const paths = series.flatMap(group => group.paths)
+    assert.ok(paths.includes(path.join(nested, 'still.png')))
+    assert.equal(paths.filter(file => path.basename(file) === 'SH_0010_prm_v010.mov').length, 3)
+    assert.equal((await scanPrmProject({ ...scope, lastVersionOnly: false }, root)).flatMap(group => group.paths).length, 7)
+    assert.deepEqual(await scanPrmProject({ ...scope, project: 'NoPrm' }, root), [])
+    await assert.rejects(scanPrmProject({ ...scope, project: '..' }, root), /Некорректный/)
+  } finally { await f.cleanup() }
 })

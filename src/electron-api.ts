@@ -3,8 +3,8 @@ import type { VideoAudioResult } from './utils/videoAudio'
 import type { ImageStorage } from './types'
 import type { DeserializedProject } from './types/project'
 import type { VideoFrameInfo } from './utils/videoFrames'
-import type { PrmBriefRequest, PrmBriefResult } from './utils/cerebroBrief'
-import type { StudioImportKind, StudioImportLayout } from './utils/studioImportPath'
+import type { PrmBriefRequest, PrmBriefResult, PrmProjectBriefRequest } from './utils/cerebroBrief'
+import type { StudioImportKind, StudioImportLayout, PrmProjectScanOptions, PrmSceneFiles } from './utils/studioImportPath'
 
 /** Window-level helpers from main (always-on-top, etc.). */
 export interface ElectronWindowAPI {
@@ -62,6 +62,7 @@ export interface ElectronProjectAPI {
   inspectVideoSources: (payload: {
     paths: string[]
     projectPath?: string | null
+    parallel?: boolean
   }) => Promise<Array<{ path: string; isProres: boolean; isMjpeg: boolean; hasProxy: boolean }>>
   confirmGenerateProxies: (payload: { count: number; unsavedProject: boolean }) => Promise<boolean>
   pickFolderDialog: () => Promise<string | null>
@@ -89,7 +90,9 @@ export interface ElectronProjectAPI {
     priorities: string[]
     lastVersionOnly?: boolean
   }) => Promise<string[]>
+  scanPrmProject: (payload: PrmProjectScanOptions) => Promise<PrmSceneFiles[]>
   importPrmBriefs: (payload: PrmBriefRequest) => Promise<PrmBriefResult>
+  importPrmProjectBriefs: (payload: PrmProjectBriefRequest) => Promise<PrmBriefResult[]>
   getPrmYears: () => Promise<string[]>
   getPrmProjects: (year: string) => Promise<string[]>
   getPrmScenes: (year: string, project: string, episode?: string) => Promise<string[]>

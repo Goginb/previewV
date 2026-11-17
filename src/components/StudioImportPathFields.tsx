@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { formatStudioImportPath, parsePrmStudioPath, selectPrmStudioPath, type PrmStudioPath, type StudioImportKind, type StudioImportLayout } from '../utils/studioImportPath'
+import { formatStudioImportPath, formatStudioProjectPath, parsePrmStudioPath, selectPrmStudioPath, type PrmStudioPath, type StudioImportKind, type StudioImportLayout } from '../utils/studioImportPath'
 
 interface Props {
   kind: StudioImportKind
@@ -7,6 +7,7 @@ interface Props {
   setYear: (value: string) => void; setProject: (value: string) => void
   setEpisode: (value: string) => void; setScene: (value: string) => void
   disabled: boolean
+  wholeProject?: boolean
   onReadyChange: (ready: boolean) => void
 }
 const NO_SCENES: string[] = []
@@ -26,7 +27,7 @@ function PathField({ label, field, value, options, onChange, disabled, allowEmpt
 }
 /** Films and series are detected from folders; the user never chooses a project type. */
 export const StudioImportPathFields: React.FC<Props> = props => {
-  const { kind, year, project, episode, scene, setYear, setProject, setEpisode, setScene, disabled, onReadyChange } = props
+  const { kind, year, project, episode, scene, setYear, setProject, setEpisode, setScene, disabled, onReadyChange, wholeProject = false } = props
   const latest = useRef(props); latest.current = props
   const [years, setYears] = useState<string[]>([])
   const [projects, setProjects] = useState<string[]>([])
@@ -43,7 +44,9 @@ export const StudioImportPathFields: React.FC<Props> = props => {
   const loaded = result?.key === key
   const layout = loaded ? result.layout : EMPTY
   const scenes = episode ? layout.episodes.find(e => e.name === episode)?.scenes ?? NO_SCENES : layout.scenes
-  const ready = !!year && !!project && loaded && !pathError && scenes.includes(scene)
+  const scopeCount = layout.scenes.length + layout.episodes.reduce((total, e) => total + e.scenes.length, 0)
+  const ready = !!year && !!project && loaded && !pathError && (wholeProject ? scopeCount > 0 : scenes.includes(scene))
+  const pathLocation = { year: year || 'Год', project: project || 'Проект' }
 
   function clearPathRequest() {
     requestedPath.current = null
@@ -99,6 +102,11 @@ export const StudioImportPathFields: React.FC<Props> = props => {
       if (cancelled) return
       const request = requestedPath.current
       if (request && request.year === year && request.project === project) {
+        if (wholeProject) {
+          setPathError('')
+          setResult({ key, layout })
+          return
+        }
         const target = selectPrmStudioPath(request, layout)
         if (target) {
           setPathError('')
@@ -124,23 +132,27 @@ export const StudioImportPathFields: React.FC<Props> = props => {
       if (!cancelled) { setResult(null); setError('Не удалось прочитать папки проекта. Проверьте доступ к Z:.') }
     })
     return () => { cancelled = true }
-  }, [year, project, key, kind, setEpisode, setScene])
+  }, [year, project, key, kind, wholeProject, setEpisode, setScene])
   useEffect(() => {
-    if (loaded && !pathError && !scenes.includes(scene) && scene !== (scenes[0] ?? '')) setScene(scenes[0] ?? '')
-  }, [loaded, episode, scenes, scene, pathError, setScene])
+    if (!wholeProject && loaded && !pathError && !scenes.includes(scene) && scene !== (scenes[0] ?? '')) setScene(scenes[0] ?? '')
+  }, [loaded, episode, scenes, scene, pathError, setScene, wholeProject])
   useEffect(() => { onReadyChange(ready) }, [ready, onReadyChange])
 
   return <section className="mb-4 space-y-3" data-studio-import-path={kind}>
     <h3 className="text-sm border-b border-[var(--theme-divider)] pb-1 font-semibold text-themeText-200">Путь</h3>
-    <div className={'grid gap-3 ' + (layout.episodes.length ? 'grid-cols-2' : 'grid-cols-3')}>
+    <div className={'grid gap-3 ' + (wholeProject || layout.episodes.length ? 'grid-cols-2' : 'grid-cols-3')}>
       <PathField label="Год (Year)" field="year" value={year} options={years} onChange={value => { clearPathRequest(); setYear(value) }} disabled={disabled} />
       <PathField label="Проект (Project)" field="project" value={project} options={projects} onChange={value => { clearPathRequest(); setProject(value) }} disabled={disabled} />
-      {layout.episodes.length > 0 && <PathField label="Серия (Episode)" field="episode" value={episode} options={layout.episodes.map(e => e.name)} onChange={value => { clearPathRequest(); setEpisode(value) }} disabled={disabled} allowEmpty={layout.scenes.length > 0} />}
-      <PathField label="Сцена (Scene)" field="scene" value={scene} options={scenes} onChange={value => { clearPathRequest(); setScene(value) }} disabled={disabled || !loaded || !scenes.length} />
+      {!wholeProject && layout.episodes.length > 0 && <PathField label="Серия (Episode)" field="episode" value={episode} options={layout.episodes.map(e => e.name)} onChange={value => { clearPathRequest(); setEpisode(value) }} disabled={disabled} allowEmpty={layout.scenes.length > 0} />}
+      {!wholeProject && <PathField label="Сцена (Scene)" field="scene" value={scene} options={scenes} onChange={value => { clearPathRequest(); setScene(value) }} disabled={disabled || !loaded || !scenes.length} />}
     </div>
     <div data-studio-path-preview className="text-[10px] text-themeText-400 font-mono mt-1 break-all">
-      {formatStudioImportPath({ year: year || 'Год', project: project || 'Проект', ...(loaded && episode ? { episode } : {}), scene: scene || 'Сцена' }, kind)}
+      {wholeProject ? formatStudioProjectPath(pathLocation) :
+        formatStudioImportPath({ ...pathLocation, ...(loaded && episode ? { episode } : {}), scene: scene || 'Сцена' }, kind)}
     </div>
+    {wholeProject && loaded && scopeCount > 0 && (
+      <p className="text-xs text-themeText-400" data-prm-project-scope>Папок _prm по сценам: {scopeCount}</p>
+    )}
     {kind === 'prm' && (
       <details className="text-xs text-themeText-300">
         <summary className="cursor-pointer">Вставить путь с Z:</summary>

@@ -1,3 +1,5 @@
+import type { PrmProjectScanOptions } from '../../src/utils/studioImportPath'
+import type { PrmProjectBriefRequest } from '../../src/utils/cerebroBrief'
 import { clipboard, contextBridge, ipcRenderer } from 'electron'
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -44,7 +46,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('generate-video-proxies', payload),
     getVideoFrameInfo: (path: string) => ipcRenderer.invoke('video:get-frame-info', path),
     prepareVideoAudio: (sourcePath: string, playbackPath: string) => ipcRenderer.invoke('video:prepare-audio', { sourcePath, playbackPath }),
-    inspectVideoSources: (payload: { paths: string[]; projectPath?: string | null }) =>
+    inspectVideoSources: (payload: { paths: string[]; projectPath?: string | null; parallel?: boolean }) =>
       ipcRenderer.invoke('inspect-video-sources', payload),
     confirmGenerateProxies: (payload: { count: number; unsavedProject: boolean }) =>
       ipcRenderer.invoke('confirm-generate-proxies', payload),
@@ -61,6 +63,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getDailiesScenes: (year: string, project: string, episode?: string) => ipcRenderer.invoke('dailies:get-scenes', { year, project, episode }),
     scanPrm: (payload: { year: string; project: string; episode?: string; scene: string; priorities: string[]; lastVersionOnly?: boolean }) =>
       ipcRenderer.invoke('scan-prm', payload),
+    scanPrmProject: (payload: PrmProjectScanOptions) => ipcRenderer.invoke('scan-prm-project', payload),
+    importPrmProjectBriefs: (payload: PrmProjectBriefRequest) => ipcRenderer.invoke('prm:import-project-briefs', payload),
     importPrmBriefs: (payload: { project: string; episode?: string; scene: string; fileNames: string[] }) => ipcRenderer.invoke('prm:import-briefs', payload),
     getPrmYears: () => ipcRenderer.invoke('prm:get-years'),
     getPrmProjects: (year: string) => ipcRenderer.invoke('prm:get-projects', { year }),

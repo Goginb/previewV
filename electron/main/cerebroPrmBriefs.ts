@@ -1,6 +1,7 @@
 import { convert } from 'html-to-text'
 import { connectToCerebro, type CerebroQuery } from './cerebroConnection'
-import type { CerebroBrief, PrmBriefRequest, PrmBriefResult } from '../../src/utils/cerebroBrief'
+import type { CerebroBrief, PrmBriefRequest, PrmBriefResult, PrmProjectBriefRequest } from '../../src/utils/cerebroBrief'
+import { mapConcurrent } from '../../src/utils/mapConcurrent'
 
 function safeId(value: unknown): number | undefined {
   const n = Number(value)
@@ -88,4 +89,13 @@ export async function importPrmBriefs(raw: PrmBriefRequest, connect: () => Promi
     for (const name of names) briefs[name] = { ...briefs[name], status: 'error', text: '' }
     return { briefs, warning: 'Не удалось загрузить ТЗ. ПРМ будут импортированы. Откройте Cerebro, войдите в аккаунт и проверьте подключение.' }
   }
+}
+
+/** Share one session, and keep simultaneous scene lookups bounded for a project import. */
+export async function importPrmProjectBriefs(raw: PrmProjectBriefRequest, connect = connectToCerebro): Promise<PrmBriefResult[]> {
+  if (!Array.isArray(raw?.scopes) || raw.scopes.length > 5000) throw new Error('Некорректные параметры импорта ТЗ.')
+  const requests = raw.scopes.map(scope => ({ ...scope, project: raw.project }))
+  requests.forEach(validateRequest)
+  let session: Promise<CerebroQuery> | undefined
+  return mapConcurrent(requests, 4, request => importPrmBriefs(request, () => session ??= connect()))
 }

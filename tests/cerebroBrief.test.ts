@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import net from 'node:net'
 import { readCerebroSession, createCerebroQuery, type CerebroQuery } from '../electron/main/cerebroConnection'
-import { importPrmBriefs, shotFromPrmFile, definitionToText } from '../electron/main/cerebroPrmBriefs'
+import { importPrmBriefs, importPrmProjectBriefs, shotFromPrmFile, definitionToText } from '../electron/main/cerebroPrmBriefs'
 import { briefDisplayText, cerebroBriefUrl, validateCerebroBrief, type CerebroBrief } from '../src/utils/cerebroBrief'
 import { serializeProject, deserializeProject } from '../src/utils/projectSerializer'
 import type { CanvasItem } from '../src/types'
@@ -138,4 +138,32 @@ test('series PRM briefs include the selected episode and scene in every Cerebro 
   assert.equal(result.briefs['NRV_0010_prm.mov'].taskPath, '/Show/episodes/ep_15/NRV/NRV_0010')
   assert.equal(result.briefs['NRV_0010_prm.mov'].status, 'ready')
   await assert.rejects(importPrmBriefs({ project: 'Show', episode: '../ep_02', scene: 'NRV', fileNames: [] }), /Некорректные/)
+})
+
+test('whole project shares one Cerebro connection and keeps equally named shots in their own episodes', async () => {
+  const fileName = 'NRV_0010_prm.mov'
+  const scopes = ['ep_15', 'ep_16'].map(episode => ({ episode, scene: 'NRV', fileNames: [fileName] }))
+  let connections = 0
+  const result = await importPrmProjectBriefs({ project: 'Show', scopes }, async () => {
+    connections++
+    return async (sql, param) => {
+      if (sql.includes('getTaskID_byURL')) return [[String(param).includes('ep_15') ? 15 : 16]]
+      if (sql.includes('taskQuery_11')) return [task(Number(param), 'NRV_0010')]
+      const [id] = param as number[]
+      if (sql.includes('getTaskDefinitionId')) return [[id, id + 100]]
+      return [message(id, 'Brief ' + id)]
+    }
+  })
+  assert.equal(connections, 1)
+  assert.deepEqual(result.map(r => r.briefs[fileName].text), ['Brief 115', 'Brief 116'])
+  assert.deepEqual(result.map(r => r.briefs[fileName].taskPath), [
+    '/Show/episodes/ep_15/NRV/NRV_0010', '/Show/episodes/ep_16/NRV/NRV_0010',
+  ])
+  connections = 0
+  const offline = await importPrmProjectBriefs({ project: 'Show', scopes }, async () => {
+    connections++
+    throw new Error('offline')
+  })
+  assert.equal(connections, 1)
+  assert.deepEqual(offline.map(r => r.briefs[fileName].status), ['error', 'error'])
 })

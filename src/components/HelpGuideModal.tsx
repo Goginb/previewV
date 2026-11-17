@@ -411,6 +411,14 @@ export const HelpGuideModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               </p>
             </section>
 
+            <section className="mt-5 rounded-xl border border-[var(--menu-border)] px-4 py-4">
+              <h3 className="text-sm font-semibold text-themeText-100">Импорт ПРМ всего проекта</h3>
+              <p className="mt-2 text-sm leading-6 text-themeText-200">
+                В меню правой кнопки выберите <b>Import PRM</b>, укажите год и проект и включите <b>Весь проект</b>.
+                PreviewV соберёт ПРМ из всех сцен и серий. Можно оставить только последние версии.
+              </p>
+            </section>
+
             <section data-audio-help className="mt-5 rounded-xl border border-teal-500/25 bg-teal-950/10 px-4 py-4">
               <h3 className="text-sm font-semibold text-teal-300">Как вернуть звук</h3>
               <p className="mt-2 text-sm leading-6 text-themeText-200">

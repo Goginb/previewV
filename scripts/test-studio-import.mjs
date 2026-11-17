@@ -10,8 +10,8 @@ const dir = path.join(repo, '.tmp-studio-import-test'); fs.mkdirSync(dir, { recu
 const require = createRequire(import.meta.url)
 const { getStudioImportLayout } = require(path.join(repo, '.tmp-tests/electron/main/studioImportPaths.js'))
 const { scanDailiesFolder } = require(path.join(repo, '.tmp-tests/electron/main/dailiesScanner.js'))
-const { scanPrmFolder } = require(path.join(repo, '.tmp-tests/electron/main/prmScanner.js'))
-const { importPrmBriefs } = require(path.join(repo, '.tmp-tests/electron/main/cerebroPrmBriefs.js'))
+const { scanPrmFolder, scanPrmProject } = require(path.join(repo, '.tmp-tests/electron/main/prmScanner.js'))
+const { importPrmBriefs, importPrmProjectBriefs } = require(path.join(repo, '.tmp-tests/electron/main/cerebroPrmBriefs.js'))
 const ffmpeg = require('ffmpeg-static')
 const source = path.join(dir, 'source.mov')
 execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24', '-frames:v', '24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', source], { windowsHide: true, timeout: 15000 })
@@ -26,8 +26,11 @@ function scene(project, episode, name) {
   }
 }
 scene('Film', '', 'JMP'); scene('Show', 'ep_15', 'NRV'); scene('Show', 'ep_15', 'TTL'); scene('Show', 'ep_16', 'NRV')
+for (let i = 2; i <= 7; i++) {
+  fs.copyFileSync(source, path.join(root, '2026', 'Show', 'episodes', 'ep_16', 'NRV', '_prm', 'NRV_00' + i + '0_prm.mov'))
+}
 app.setPath('userData', path.join(dir, 'profile-' + Date.now()))
-const scans = [], briefPaths = []
+const scans = [], briefPaths = [], wholeScans = []
 let hideFilmFromList = false
 const handlers = {
   'dailies:get-years': async () => ['2026'], 'prm:get-years': async () => ['2026'],
@@ -38,6 +41,18 @@ const handlers = {
   },
   'scan-dailies': async (_event, payload) => { const files = await scanDailiesFolder(payload, root); scans.push({ kind: 'dailies', payload, files }); return files },
   'scan-prm': async (_event, payload) => { const files = await scanPrmFolder(payload, root); scans.push({ kind: 'prm', payload, files }); return files },
+  'scan-prm-project': async (_event, payload) => {
+    const groups = await scanPrmProject(payload, root)
+    wholeScans.push({ payload, groups })
+    return groups
+  },
+  'prm:import-project-briefs': async (_event, payload) => importPrmProjectBriefs(payload, async () => async (sql, param) => {
+    if (sql.includes('getTaskID_byURL')) return [[String(param).includes('ep_16') ? 16 : 15]]
+    if (sql.includes('taskQuery_11')) { const row = []; row[1] = param; row[4] = 'NRV_0010'; row[24] = 456; return [row] }
+    if (sql.includes('getTaskDefinitionId')) { const [task] = param; return [[task, task + 100]] }
+    const [definition] = param
+    return [[0, definition, definition - 100, 0, 0, 0, 0, 'Brief ' + definition]]
+  }),
   'prm:import-briefs': async (_event, payload) => importPrmBriefs(payload, async () => async (sql, ...params) => {
     if (sql.includes('getTaskID_byURL')) { briefPaths.push(params[0]); return [[10]] }
     if (sql.includes('taskQuery_11')) { const row = []; row[1] = 123; row[4] = 'NRV_0010'; row[24] = 456; return [row] }
@@ -136,6 +151,46 @@ app.whenReady().then(async () => {
     for (const scan of scans) { assert.equal(scan.payload.lastVersionOnly, true); assert.equal(scan.files.length, 1) }
     assert.equal(await evaluate(`(window.__testAlerts || []).length`), 0)
     console.log('PASS: switching to a film removes episode controls automatically; pasted PRM paths work even when the project is missing from the list, wrong scenes stop import, and defaults are preserved')
+    await open('prm')
+    await pastePath('Z:/_Projects/2026/Show'); await ready()
+    const whole = '[data-prm-whole-project]'
+    assert.equal(await evaluate(`document.querySelector('${whole}').checked`), false)
+    await evaluate(`document.querySelector('${whole}').click()`)
+    await ready()
+    assert.equal(await value('episode'), undefined); assert.equal(await value('scene'), undefined)
+    assert.match(await evaluate(`document.querySelector('[data-prm-project-scope]').textContent`), /3/)
+    assert.ok((await evaluate(`document.querySelector('[data-studio-path-preview]').textContent`)).endsWith('Show\\episodes'))
+    fs.writeFileSync(path.join(dir, 'prm-whole-project.png'), (await win.webContents.capturePage()).toPNG())
+    await importMedia(13)
+    assert.deepEqual(wholeScans[0].payload, { year: '2026', project: 'Show', lastVersionOnly: true })
+    assert.deepEqual(wholeScans[0].groups.map(group => group.paths.length), [1, 1, 7])
+    const selectedTiles = '[data-video-tile-root][data-tile-selected="true"]'
+    const sizes = await evaluate(`(() => {
+      const rows = new Map()
+      for (const tile of document.querySelectorAll('${selectedTiles}')) {
+        const y = tile.getBoundingClientRect().y
+        rows.set(y, (rows.get(y) || 0) + 1)
+      }
+      return [...rows.values()]
+    })()`)
+    assert.deepEqual(sizes, [8, 1])
+    const duplicateTiles = await evaluate(`[...document.querySelectorAll('${selectedTiles}')].filter(tile => tile.textContent.includes('NRV_0010_prm_v002')).map(tile => tile.dataset.itemId)`)
+    assert.equal(duplicateTiles.length, 2)
+    for (let i = 0; i < duplicateTiles.length; i++) {
+      const selector = '[data-item-id="' + duplicateTiles[i] + '"]'
+      await evaluate(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new PointerEvent('pointermove', { bubbles: true, shiftKey: true, clientX: 250, clientY: 250 }))`)
+      await until(() => evaluate(`document.querySelector('[data-prm-brief-text]')?.textContent === 'Brief ${115+i}'`), 'brief from correct episode')
+      await evaluate(`window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift' }))`)
+    }
+    await open('prm')
+    await evaluate(`document.querySelector('${whole}').click(); document.querySelector('[aria-modal=true] input[type=checkbox]').click()`)
+    await ready()
+    await evaluate(`[...document.querySelectorAll('[aria-modal=true] button')].find(b => b.textContent.trim() === 'Импортировать').click()`)
+    await until(() => evaluate(`!document.querySelector('[aria-modal=true]') && document.querySelectorAll('video').length === 25`), 'whole project all versions imported')
+    assert.equal(wholeScans[1].payload.lastVersionOnly, false)
+    assert.deepEqual(wholeScans[1].groups.map(group => group.paths.length), [2, 2, 8])
+    assert.equal(await evaluate(`(window.__testAlerts || []).length`), 0)
+    console.log('PASS: whole-project checkbox imports every series scene, keeps latest/all versions, scopes identical shot names to the right briefs, and wraps the tiles')
     clearTimeout(timeout); app.exit(0)
   } catch (error) {
     console.error(error)

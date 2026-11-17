@@ -31,9 +31,10 @@ import {
 import type { CanvasItem, ImageItem } from '../../src/types'
 import type { DeserializedProject, ProjectFile } from '../../src/types/project'
 import { scanDailiesFolder, getDailiesYears, getDailiesProjects, getDailiesScenes } from './dailiesScanner'
-import { scanPrmFolder, getPrmYears, getPrmProjects, getPrmScenes } from './prmScanner'
-import { importPrmBriefs } from './cerebroPrmBriefs'
+import { scanPrmFolder, scanPrmProject, getPrmYears, getPrmProjects, getPrmScenes } from './prmScanner'
+import { importPrmBriefs, importPrmProjectBriefs } from './cerebroPrmBriefs'
 import { getStudioImportLayout } from './studioImportPaths'
+import { mapConcurrent } from '../../src/utils/mapConcurrent'
 import { acknowledgeReleaseVersion, readLastSeenVersion } from './releaseNotice'
 
 const PROJECT_EXT = '.previewv'
@@ -2081,7 +2082,7 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('inspect-video-sources', async (_e, payload: { paths?: unknown; projectPath?: unknown }) => {
+  ipcMain.handle('inspect-video-sources', async (_e, payload: { paths?: unknown; projectPath?: unknown; parallel?: unknown }) => {
     const incoming =
       Array.isArray(payload?.paths)
         ? payload.paths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
@@ -2091,11 +2092,13 @@ app.whenReady().then(() => {
       typeof payload?.projectPath === 'string' && payload.projectPath.trim().length > 0
         ? normalize(payload.projectPath.trim())
         : null
-    const out: Array<{ path: string; isProres: boolean; isMjpeg: boolean; hasProxy: boolean }> = []
-    for (const path of uniquePaths) {
-      out.push(await inspectVideoSourcePath(path, { projectPath }))
+    if (payload?.parallel === true) {
+      const results = await mapConcurrent(uniquePaths, 4, path =>
+        inspectVideoSourcePath(path, { projectPath }).catch(() => null),
+      )
+      return results.filter(result => result !== null)
     }
-    return out
+    return mapConcurrent(uniquePaths, 1, path => inspectVideoSourcePath(path, { projectPath }))
   })
 
   ipcMain.handle(
@@ -2186,7 +2189,9 @@ app.whenReady().then(() => {
     return await scanPrmFolder(payload)
   })
 
+  ipcMain.handle('scan-prm-project', async (_event, payload) => scanPrmProject(payload))
   ipcMain.handle('prm:import-briefs', async (_event, payload) => importPrmBriefs(payload))
+  ipcMain.handle('prm:import-project-briefs', async (_event, payload) => importPrmProjectBriefs(payload))
 
   ipcMain.handle('prm:get-years', async () => getPrmYears())
   ipcMain.handle('prm:get-projects', async (_e, { year }) => getPrmProjects(year))

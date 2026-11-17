@@ -1,9 +1,11 @@
 export type StudioImportKind = 'dailies' | 'prm'
 export const STUDIO_PROJECTS_ROOT = 'Z:\\_Projects'
 
-export interface StudioImportLocation {
+export interface StudioProjectLocation {
   year: string
   project: string
+}
+export interface StudioImportLocation extends StudioProjectLocation {
   episode?: string
   scene: string
 }
@@ -13,8 +15,17 @@ export interface StudioImportLayout {
   /** Series have an extra episode directory before the scene. */
   episodes: Array<{ name: string; scenes: string[] }>
 }
+export interface PrmProjectScanOptions extends StudioProjectLocation { lastVersionOnly?: boolean }
+export interface PrmSceneFiles { episode?: string; scene: string; paths: string[] }
+
+export function studioProjectSegments(location: StudioProjectLocation): string[] {
+  return [location.year, location.project, 'episodes']
+}
 export function studioImportSegments(location: StudioImportLocation): string[] {
-  return [location.year, location.project, 'episodes', ...(location.episode ? [location.episode] : []), location.scene]
+  return [...studioProjectSegments(location), ...(location.episode ? [location.episode] : []), location.scene]
+}
+export function formatStudioProjectPath(location: StudioProjectLocation): string {
+  return [STUDIO_PROJECTS_ROOT, ...studioProjectSegments(location)].join('\\')
 }
 export function formatStudioImportPath(location: StudioImportLocation, kind: StudioImportKind): string {
   return [STUDIO_PROJECTS_ROOT, ...studioImportSegments(location), '_' + kind].join('\\')

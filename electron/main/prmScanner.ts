@@ -1,6 +1,8 @@
 import { promises as fs } from 'fs'
 import path from 'path'
-import { getStudioYears, getStudioProjects, getStudioScenes, resolveStudioMediaDirectories } from './studioImportPaths'
+import { getStudioYears, getStudioProjects, getStudioScenes, resolveStudioMediaDirectories, getStudioImportLayout, studioMediaDirectory } from './studioImportPaths'
+import type { PrmProjectScanOptions, PrmSceneFiles } from '../../src/utils/studioImportPath'
+import { mapConcurrent } from '../../src/utils/mapConcurrent'
 import { selectLatestPrmVersions } from '../../src/utils/prmVersions'
 import { isMediaFilePath } from '../../src/utils/mediaFileExtensions'
 
@@ -22,32 +24,35 @@ export async function scanPrmFolder(opts: ScanPrmOpts, projectsRoot?: string): P
   return results.flat()
 }
 
-export async function scanPrmDirectory(rootDir: string, lastVersionOnly = false): Promise<string[]> {
+export async function scanPrmProject(opts: PrmProjectScanOptions, projectsRoot?: string): Promise<PrmSceneFiles[]> {
+  const { year, project } = opts
+  const layout = await getStudioImportLayout(year, project, projectsRoot, 'prm')
+  const scenes: Array<{ episode?: string; scene: string }> = [
+    ...layout.scenes.map(scene => ({ scene })),
+    ...layout.episodes.flatMap(episode => episode.scenes.map(scene => ({ episode: episode.name, scene }))),
+  ]
+  const scanned = await mapConcurrent(scenes, 4, async scope => {
+    const folder = studioMediaDirectory({ year, project, ...scope }, 'prm', projectsRoot)
+    return { ...scope, paths: await scanPrmDirectory(folder, opts.lastVersionOnly ?? false, true) }
+  })
+  return scanned.filter(scope => scope.paths.length > 0)
+}
+
+export async function scanPrmDirectory(rootDir: string, lastVersionOnly = false, includeNested = false): Promise<string[]> {
   const resultPaths: string[] = []
 
   try {
-    const entries = await fs.readdir(rootDir, { withFileTypes: true })
-
-    // Collect files directly in _prm folder
-    for (const entry of entries) {
-      if (entry.isFile() && isMediaFilePath(entry.name)) {
-        resultPaths.push(path.join(rootDir, entry.name))
-      }
-    }
-
-    // Also collect files from subdirectories if any exist
-    const shotDirs = entries.filter(e => e.isDirectory())
-    for (const shotDir of shotDirs) {
-      const shotPath = path.join(rootDir, shotDir.name)
-      try {
-        const files = await fs.readdir(shotPath, { withFileTypes: true })
-        for (const f of files) {
-          if (f.isFile() && isMediaFilePath(f.name)) {
-            resultPaths.push(path.join(shotPath, f.name))
-          }
-        }
-      } catch {
-        continue
+    const directories = [rootDir]
+    for (let i = 0; i < directories.length; i++) {
+      const directory = directories[i]
+      const entries = await fs.readdir(directory, { withFileTypes: true }).catch(error => {
+        if (i === 0) throw error
+        return []
+      })
+      for (const entry of entries) {
+        const filePath = path.join(directory, entry.name)
+        if (entry.isFile() && isMediaFilePath(entry.name)) resultPaths.push(filePath)
+        if (entry.isDirectory() && (i === 0 || includeNested)) directories.push(filePath)
       }
     }
   } catch (err: any) {
