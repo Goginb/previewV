@@ -7,6 +7,7 @@ import { videoRegistry } from '../utils/videoRegistry'
 import { videoFrameStepRegistry } from '../utils/videoFrameStep'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
 import { collectLiveDragTargets } from '../utils/liveDragTargets'
+import { createLiveDragPreview, trackDragPointer } from '../utils/liveDragPreview'
 import { setVideoUserPausedByUser, videoUserPausedIds } from '../utils/videoUserPausedRegistry'
 import { videoTileSizeFromVideo } from '../utils/tileSizing'
 import { getVideoPlaybackSuspended } from '../utils/videoGlobalPlayback'
@@ -123,14 +124,15 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
   const updateItemsBatch = useCanvasStore((s) => s.updateItemsBatch)
   const selectOne = useCanvasStore((s) => s.selectOne)
   const applySelection = useCanvasStore((s) => s.applySelection)
-  const selectedIds = useCanvasStore((s) => s.selectedIds)
   const canvasLocked = useCanvasStore((s) => s.canvasLocked)
   const playbackRate = useCanvasStore(s => s.videoPlaybackRates.get(tile.id) ?? 1)
   const brightness = useVideoColorStore((s) => s.brightness)
   const gamma = useVideoColorStore((s) => s.gamma)
   const suppressClickUntilRef = useRef(0)
   const dragOriginsRef = useRef<Map<string, { x: number; y: number }> | null>(null)
-  const dragPeerElementsRef = useRef<HTMLElement[]>([])
+  const dragPreviewRef = useRef<ReturnType<typeof createLiveDragPreview> | null>(null)
+  const dragPointerRef = useRef<ReturnType<typeof trackDragPointer> | null>(null)
+  useEffect(() => () => { dragPreviewRef.current?.clear(); dragPointerRef.current?.clear() }, [])
   const durationRef = useRef(0)
   const srcCandidates = useMemo(() => {
     const out: string[] = []
@@ -737,14 +739,14 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
     if (e.button !== 0) return
     const mode = tileSelectionMode(e)
     if (mode !== 'replace') applySelection([tile.id], mode)
-    else if (!(isSelected && selectedIds.length > 1)) selectOne(tile.id)
-  }, [isSelected, selectOne, selectedIds.length, tile.id, applySelection])
+    else if (!(isSelected && useCanvasStore.getState().selectedIds.length > 1)) selectOne(tile.id)
+  }, [isSelected, selectOne, tile.id, applySelection])
   const handleClickSelection = useCallback((e: React.MouseEvent<HTMLElement>) => {
     if (tileSelectionMode(e) !== 'replace' || Date.now() < suppressClickUntilRef.current) return
-    if (isSelected && selectedIds.length > 1) {
+    if (isSelected && useCanvasStore.getState().selectedIds.length > 1) {
       selectOne(tile.id)
     }
-  }, [isSelected, selectOne, selectedIds.length, tile.id])
+  }, [isSelected, selectOne, tile.id])
   const dragHandleClassName = 'video-root-drag-handle'
   const interactionLocked = canvasLocked || !!tile.locked
 
@@ -760,21 +762,25 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
       onDragStart={(e) => {
         if ('shiftKey' in e && tileSelectionMode(e) !== 'replace') return false
         window.dispatchEvent(new CustomEvent('canvas-history-action'))
+        dragPointerRef.current = trackDragPointer(e, tile, scale, rootRef.current)
         const state = useCanvasStore.getState()
         if (!isSelected || state.selectedIds.length <= 1) {
           dragOriginsRef.current = null
           return
         }
         const origins = new Map<string, { x: number; y: number }>()
+        const selected = new Set(state.selectedIds)
         for (const item of state.items) {
-          if (state.selectedIds.includes(item.id) && !item.locked) {
+          if (selected.has(item.id) && !item.locked) {
             origins.set(item.id, { x: item.x, y: item.y })
           }
         }
         dragOriginsRef.current = origins
-        dragPeerElementsRef.current = collectLiveDragTargets(origins.keys(), tile.id)
+        dragPreviewRef.current?.clear()
+        dragPreviewRef.current = createLiveDragPreview(collectLiveDragTargets(origins.keys(), tile.id))
       }}
-      onDrag={(_, d) => {
+      onDrag={(event, d) => {
+        d = { ...d, ...dragPointerRef.current?.update(event, d) }
         const origins = dragOriginsRef.current
         if (!origins || origins.size <= 1) return
         const start = origins.get(tile.id)
@@ -782,11 +788,11 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
         const dx = d.x - start.x
         const dy = d.y - start.y
 
-        for (const el of dragPeerElementsRef.current) {
-          el.style.transform = `translate(${dx}px, ${dy}px)`
-        }
+        dragPreviewRef.current?.move(dx, dy)
       }}
-      onDragStop={(_, d) => {
+      onDragStop={(event, d) => {
+        d = { ...d, ...dragPointerRef.current?.finish(event, d) }
+        dragPointerRef.current = null
         suppressClickUntilRef.current = Date.now() + CLICK_SUPPRESS_AFTER_DRAG_MS
         const origins = dragOriginsRef.current
         const state = useCanvasStore.getState()
@@ -828,16 +834,14 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
           id,
           updates: { x: pos.x, y: pos.y },
         }))
-        updateItemsBatch([...movedUpdates, ...backdropUpdates], { recordHistory: true })
+        const merged = new Map<string, Record<string, unknown>>()
+        for (const { id, updates } of [...movedUpdates, ...backdropUpdates]) merged.set(id, { ...merged.get(id), ...updates })
+        updateItemsBatch(Array.from(merged, ([id, updates]) => ({ id, updates })), { recordHistory: true })
         dragOriginsRef.current = null
-        const peers = dragPeerElementsRef.current
-        dragPeerElementsRef.current = []
+        const preview = dragPreviewRef.current
+        dragPreviewRef.current = null
 
-        requestAnimationFrame(() => {
-          for (const el of peers) {
-            el.style.transform = ''
-          }
-        })
+        requestAnimationFrame(() => preview?.clear())
       }}
       onResize={(_, __, ref, ___, position) => {
         const w = parseInt(ref.style.width, 10)
@@ -911,6 +915,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
         style={{
           borderColor: rootBorder,
           boxShadow: rootShadow,
+          contentVisibility: 'auto',
         }}
         onMouseDown={handleSelect}
         onClick={handleClickSelection}

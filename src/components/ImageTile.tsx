@@ -6,6 +6,7 @@ import { imageDrawUndoRegistry } from '../utils/imageDrawUndoRegistry'
 import { imageExportRegistry } from '../utils/imageExportRegistry'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
 import { collectLiveDragTargets } from '../utils/liveDragTargets'
+import { createLiveDragPreview, trackDragPointer } from '../utils/liveDragPreview'
 import { imageDrawRedoRegistry } from '../utils/imageDrawRedoRegistry'
 import { imageDrawBakeRegistry } from '../utils/imageDrawBakeRegistry'
 import { imageTileEditSize, imageTileViewSize } from '../utils/tileSizing'
@@ -57,7 +58,6 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
   const updateItemsBatch = useCanvasStore((s) => s.updateItemsBatch)
   const selectOne    = useCanvasStore((s) => s.selectOne)
   const applySelection = useCanvasStore((s) => s.applySelection)
-  const selectedIds = useCanvasStore((s) => s.selectedIds)
   const canvasLocked = useCanvasStore((s) => s.canvasLocked)
   const imageEditModeId = useCanvasStore((s) => s.imageEditModeId)
   const setImageEditModeId = useCanvasStore((s) => s.setImageEditModeId)
@@ -69,7 +69,9 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
   const rootRef   = useRef<HTMLDivElement>(null)
   const baseImgRef = useRef<HTMLImageElement>(null)
   const dragOriginsRef = useRef<Map<string, { x: number; y: number }> | null>(null)
-  const dragPeerElementsRef = useRef<HTMLElement[]>([])
+  const dragPreviewRef = useRef<ReturnType<typeof createLiveDragPreview> | null>(null)
+  const dragPointerRef = useRef<ReturnType<typeof trackDragPointer> | null>(null)
+  useEffect(() => () => { dragPreviewRef.current?.clear(); dragPointerRef.current?.clear() }, [])
   const suppressClickUntilRef = useRef(0)
   const preEditRectRef = useRef<null | { x: number; y: number; width: number; height: number }>(null)
 
@@ -193,14 +195,14 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
     if (e.button !== 0) return
     const mode = tileSelectionMode(e)
     if (mode !== 'replace') applySelection([item.id], mode)
-    else if (!(isSelected && selectedIds.length > 1)) selectOne(item.id)
-  }, [isSelected, item.id, selectOne, selectedIds.length, applySelection])
+    else if (!(isSelected && useCanvasStore.getState().selectedIds.length > 1)) selectOne(item.id)
+  }, [isSelected, item.id, selectOne, applySelection])
   const handleClickSelection = useCallback((e: React.MouseEvent<HTMLElement>) => {
     if (tileSelectionMode(e) !== 'replace' || Date.now() < suppressClickUntilRef.current) return
-    if (isSelected && selectedIds.length > 1) {
+    if (isSelected && useCanvasStore.getState().selectedIds.length > 1) {
       selectOne(item.id)
     }
-  }, [isSelected, item.id, selectOne, selectedIds.length])
+  }, [isSelected, item.id, selectOne])
   const dragHandleClassName = isEditing ? 'img-drag-handle' : 'image-root-drag-handle'
 
   const prevEditingRef = useRef(false)
@@ -510,32 +512,36 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
       onDragStart={(e) => {
         if ('shiftKey' in e && tileSelectionMode(e) !== 'replace') return false
         window.dispatchEvent(new CustomEvent('canvas-history-action'))
+        dragPointerRef.current = trackDragPointer(e, item, scale, rootRef.current)
         const state = useCanvasStore.getState()
         if (!isSelected || state.selectedIds.length <= 1) {
           dragOriginsRef.current = null
           return
         }
         const origins = new Map<string, { x: number; y: number }>()
+        const selected = new Set(state.selectedIds)
         for (const it of state.items) {
-          if (state.selectedIds.includes(it.id) && !it.locked) {
+          if (selected.has(it.id) && !it.locked) {
             origins.set(it.id, { x: it.x, y: it.y })
           }
         }
         dragOriginsRef.current = origins
-        dragPeerElementsRef.current = collectLiveDragTargets(origins.keys(), item.id)
+        dragPreviewRef.current?.clear()
+        dragPreviewRef.current = createLiveDragPreview(collectLiveDragTargets(origins.keys(), item.id))
       }}
-      onDrag={(_, d) => {
+      onDrag={(event, d) => {
+        d = { ...d, ...dragPointerRef.current?.update(event, d) }
         const origins = dragOriginsRef.current
         if (!origins || origins.size <= 1) return
         const start = origins.get(item.id)
         if (!start) return
         const dx = d.x - start.x
         const dy = d.y - start.y
-        for (const el of dragPeerElementsRef.current) {
-          el.style.transform = `translate(${dx}px, ${dy}px)`
-        }
+        dragPreviewRef.current?.move(dx, dy)
       }}
-      onDragStop={(_, d) => {
+      onDragStop={(event, d) => {
+        d = { ...d, ...dragPointerRef.current?.finish(event, d) }
+        dragPointerRef.current = null
         suppressClickUntilRef.current = Date.now() + CLICK_SUPPRESS_AFTER_DRAG_MS
         const origins = dragOriginsRef.current
         if (!origins || origins.size <= 1) {
@@ -557,13 +563,9 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
           { recordHistory: true },
         )
         dragOriginsRef.current = null
-        const peers = dragPeerElementsRef.current
-        dragPeerElementsRef.current = []
-        requestAnimationFrame(() => {
-          for (const el of peers) {
-            el.style.transform = ''
-          }
-        })
+        const preview = dragPreviewRef.current
+        dragPreviewRef.current = null
+        requestAnimationFrame(() => preview?.clear())
       }}
       onResize={(_, __, ref, ___, position) => {
         const w = parseInt(ref.style.width, 10)

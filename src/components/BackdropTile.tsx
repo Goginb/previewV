@@ -13,6 +13,7 @@ import {
 import { useClampedMenuPosition } from '../hooks/useClampedMenuPosition'
 import { backdropDomRegistry } from '../utils/backdropDomRegistry'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
+import { createLiveDragPreview, trackDragPointer } from '../utils/liveDragPreview'
 import { DEFAULT_NOTE_COLOR } from '../utils/noteStyle'
 import {
   DEFAULT_SELECTION_VIDEO_UI_COLOR,
@@ -239,7 +240,8 @@ export const BackdropTile = memo(function BackdropTile({
   const interactionLocked = canvasLocked || !!backdrop.locked
 
   const selectionLockState = useMemo<'none' | 'locked' | 'unlocked' | 'mixed'>(() => {
-    const selected = items.filter((item) => selectedIds.includes(item.id))
+    const selectedSet = new Set(selectedIds)
+    const selected = items.filter((item) => selectedSet.has(item.id))
     if (selected.length === 0) return 'none'
     const lockedCount = selected.filter((item) => item.locked).length
     if (lockedCount === 0) return 'unlocked'
@@ -430,31 +432,19 @@ export const BackdropTile = memo(function BackdropTile({
     ctrl: boolean
     startBackdrop: { x: number; y: number }
     startItems: Map<string, { x: number; y: number }>
-    liveTargets: HTMLElement[]
+    preview: ReturnType<typeof createLiveDragPreview>
+    pointer: ReturnType<typeof trackDragPointer>
   }>(null)
+  useEffect(() => () => { dragRef.current?.preview.clear(); dragRef.current?.pointer.clear() }, [])
 
-  const clearLiveDragTransforms = useCallback(
-    (session: { liveTargets: HTMLElement[] } | null) => {
-      if (!session) return
-      for (const el of session.liveTargets) {
-        el.style.transform = ''
-        el.style.willChange = ''
-      }
-    },
-    [],
-  )
+  const clearLiveDragTransforms = useCallback((session: NonNullable<typeof dragRef.current> | null) => {
+    session?.preview.clear()
+    session?.pointer.clear()
+  }, [])
 
-  const applyLiveDragTransforms = useCallback(
-    (session: { liveTargets: HTMLElement[] } | null, dx: number, dy: number) => {
-      if (!session) return
-      const t = `translate3d(${dx}px, ${dy}px, 0)`
-      for (const el of session.liveTargets) {
-        el.style.transform = t
-        el.style.willChange = 'transform'
-      }
-    },
-    [],
-  )
+  const applyLiveDragTransforms = useCallback((session: NonNullable<typeof dragRef.current> | null, dx: number, dy: number) => {
+    session?.preview.move(dx, dy)
+  }, [])
 
   const resizeRafRef = useRef<number>(0)
   const pendingResizeRef = useRef<null | { x: number; y: number; width: number; height: number }>(null)
@@ -540,9 +530,10 @@ export const BackdropTile = memo(function BackdropTile({
       ctrl,
       startBackdrop,
       startItems,
-      liveTargets: Array.from(liveTargetsSet),
+      preview: createLiveDragPreview(Array.from(liveTargetsSet)),
+      pointer: trackDragPointer(ev, startBackdrop, scale, headerRootRef.current),
     }
-  }, [backdrop.id, backdrop.x, backdrop.y])
+  }, [backdrop.id, backdrop.x, backdrop.y, scale])
 
   const handleSelect = useCallback((e: React.MouseEvent<HTMLElement>) => {
     if (e.button !== 0) return
@@ -717,6 +708,7 @@ export const BackdropTile = memo(function BackdropTile({
       >
         <div
           ref={bgRootRef}
+          data-live-drag-item-id={backdrop.id}
           className="relative w-full h-full rounded-md overflow-hidden border pointer-events-none"
           style={{
             borderColor: border,
@@ -744,9 +736,10 @@ export const BackdropTile = memo(function BackdropTile({
           window.dispatchEvent(new CustomEvent('canvas-history-action'))
           startDrag(e)
         }}
-        onDrag={(_, d) => {
+        onDrag={(event, d) => {
           const drag = dragRef.current
           if (!drag) return
+          d = { ...d, ...drag.pointer.update(event, d) }
           const dx = d.x - drag.startBackdrop.x
           const dy = d.y - drag.startBackdrop.y
           applyLiveDragTransforms(drag, dx, dy)
@@ -755,6 +748,7 @@ export const BackdropTile = memo(function BackdropTile({
           e.stopPropagation()
           suppressClickUntilRef.current = Date.now() + CLICK_SUPPRESS_AFTER_DRAG_MS
           const drag = dragRef.current
+          if (drag) d = { ...d, ...drag.pointer.finish(e, d) }
           dragRef.current = null
           const finish = () => requestAnimationFrame(() => clearLiveDragTransforms(drag))
 

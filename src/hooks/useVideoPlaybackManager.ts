@@ -121,14 +121,9 @@ export function useVideoPlaybackManager(containerRef: React.RefObject<HTMLElemen
     const tick = () => {
       const el = containerRef.current
       if (!el) return
-      const rect = el.getBoundingClientRect()
-      const w = Math.max(1, Math.floor(rect.width))
-      const h = Math.max(1, Math.floor(rect.height))
-      if (w <= 0 || h <= 0) return
-
       if (getVideoPlaybackSuspended()) {
         for (const [id, video] of videoRegistry) {
-          if (isManualPlaybackAllowedInSuspended(id)) continue
+          if (video.paused || isManualPlaybackAllowedInSuspended(id)) continue
           try {
             video.pause()
           } catch {
@@ -143,6 +138,9 @@ export function useVideoPlaybackManager(containerRef: React.RefObject<HTMLElemen
         return
       }
 
+      const w = el.clientWidth
+      const h = el.clientHeight
+      if (w <= 0 || h <= 0) return
       const state = useCanvasStore.getState()
       const farZoomMode = resolveFarZoomMode(farZoomModeRef.current, state.viewport.scale)
       farZoomModeRef.current = farZoomMode
