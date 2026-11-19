@@ -242,7 +242,7 @@ app.whenReady().then(async () => {
     const helpFrames=await frameNumbers()
     const importantText=await evaluate(`document.querySelector('[data-important-hotkeys-modal]').textContent`)
     for(const text of [', / Б / <','. / Ю / >','Предыдущий кадр','Следующий кадр']) assert.ok(importantText.includes(text))
-    assert.match(importantText, /Видео — снять кадр; изображение — открыть рисование/)
+    assert.match(importantText, /Видео — снять кадр; изображение — рисовать; ещё раз — запечь рисунок/)
     assert.doesNotMatch(importantText, /\bF4\b/)
     await press('Period','.'); assert.deepEqual(await frameNumbers(),helpFrames)
     await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`)
@@ -381,8 +381,8 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate(`!!document.querySelector('${captured}${drawingTools}')`), false)
     await press('F3', 'F3')
     await until(() => evaluate(`!!document.querySelector('${captured}${drawingTools}')`), 'second F3 opens drawing')
-    await press('F3', 'F3')
-    assert.equal(await evaluate(`!!document.querySelector('${captured}${drawingTools}')`), true, 'F3 keeps editor open')
+    await press('F3', 'F3', { repeat: true })
+    assert.equal(await evaluate(`!!document.querySelector('${captured}${drawingTools}')`), true, 'holding F3 must not bake')
     await until(() => evaluate(`(() => {
       const canvas = document.querySelector('${captured} canvas')
       return document.querySelector('${captured} img')?.naturalWidth > 0 &&
@@ -401,8 +401,25 @@ app.whenReady().then(async () => {
       const ctx = canvas.getContext('2d')
       return ctx.getImageData(Math.floor(canvas.width / 3), Math.floor(canvas.height / 3), 1, 1).data[3] > 0
     })()`), true, 'drawing adds an overlay stroke')
+    assert.equal(await press('F3', 'F3'), true)
+    await until(() => evaluate(`!document.querySelector('${captured}${drawingTools}') && document.querySelector('${captured} img')?.src !== ${JSON.stringify(frameSrc)}`), 'F3 bakes stroke and closes editor')
+    const frameId = await evaluate(`document.querySelector('${captured}').dataset.itemId`)
+    const hasBakedStroke = () => evaluate(`(() => {
+      const img = document.querySelector('[data-item-id="${frameId}"] img')
+      if (!img?.complete || !img.naturalWidth) return false
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0)
+      const pixel = ctx.getImageData(Math.floor(canvas.width / 3), Math.floor(canvas.height / 3), 1, 1).data
+      return pixel[0] > 180 && pixel[1] < 110 && pixel[2] < 110 && pixel[3] === 255
+    })()`)
+    await until(hasBakedStroke, 'stroke is in base image pixels')
+    await press('F3', 'F3')
+    await until(() => evaluate(`!!document.querySelector('${captured}${drawingTools}')`), 'F3 reopens saved image')
+    assert.equal(await hasBakedStroke(), true, 'stroke survives reopening the drawing editor')
     await evaluate(`document.querySelector('${captured} button[title^="Bake"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`)
-    await until(() => evaluate(`!document.querySelector('${captured}${drawingTools}') && document.querySelector('${captured} img')?.src !== ${JSON.stringify(frameSrc)}`), 'Bake closes editor and keeps the stroke')
+    await until(() => evaluate(`!document.querySelector('${captured}${drawingTools}')`), 'Bake button still closes the editor')
 
     await evaluate(`(async () => {
       const canvas = document.createElement('canvas')
@@ -420,7 +437,14 @@ app.whenReady().then(async () => {
     await press('F3', 'F3')
     await until(() => evaluate(`!!document.querySelector('[data-item-id="${standalone}"]${drawingTools}')`), 'F3 opens drawing on imported image')
     assert.equal(await evaluate(`document.querySelectorAll('[data-image-tile-root]').length`), 2)
-    console.log('PASS: F3 captures and selects a real frame, next F3 draws, imported images open directly, Bake keeps strokes, and F4 does nothing')
+    await press('F3', 'F3')
+    await until(() => evaluate(`!document.querySelector('[data-item-id="${standalone}"]${drawingTools}')`), 'F3 closes standalone image editor')
+    await evaluate(`window.dispatchEvent(new CustomEvent('project-menu-action', { detail: { action: 'save' } }))`)
+    await until(() => JSON.parse(fs.readFileSync(projectPath, 'utf8')).items.some(item => item.id === frameId && item.assetPath), 'baked frame saved to project asset')
+    await evaluate(`window.dispatchEvent(new CustomEvent('project-menu-action', { detail: { action: 'open-recent', path: ${JSON.stringify(projectPath)} } }))`)
+    await until(() => evaluate(`document.querySelector('[data-item-id="${frameId}"] img')?.src.startsWith('media:')`), 'project reopened from disk')
+    await until(hasBakedStroke, 'saved project asset still contains the stroke')
+    console.log('PASS: F3 captures, opens drawing, bakes strokes and closes editor; pixels survive reopening and project save/reload; Bake and imported images still work; F4 does nothing')
     clearTimeout(timeout); app.exit(0)
   } catch (error) {
     console.error(error)

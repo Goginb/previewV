@@ -21,6 +21,7 @@ import { tileSelectionMode, type SelectionMode } from '../utils/tileSelection'
 import { frameStepDirectionForKey, videoFrameStepRegistry } from '../utils/videoFrameStep'
 import { imageDrawUndoRegistry } from '../utils/imageDrawUndoRegistry'
 import { imageDrawRedoRegistry } from '../utils/imageDrawRedoRegistry'
+import { imageDrawBakeRegistry } from '../utils/imageDrawBakeRegistry'
 import { imageExportRegistry } from '../utils/imageExportRegistry'
 import { flushImageAnnotations } from '../utils/flushImageAnnotations'
 import { importImageFile, isRasterImportFile } from '../utils/imageImport'
@@ -1596,7 +1597,12 @@ export const Canvas: React.FC = () => {
         const ids = new Set(state.selectedIds)
         const item = ids.size === 1 ? state.items.find(item => ids.has(item.id)) : undefined
         if (item?.type === 'image') {
-          state.setImageEditModeId(item.id)
+          if (item.locked) return
+          if (state.imageEditModeId === item.id) {
+            imageDrawBakeRegistry.get(item.id)?.()
+          } else {
+            state.setImageEditModeId(item.id)
+          }
           return
         }
         const selected = state.items.find(

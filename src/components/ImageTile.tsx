@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
+import React, { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Rnd } from 'react-rnd'
 import { MAX_SCALE, MIN_SCALE, useCanvasStore } from '../store/canvasStore'
 import { tileSelectionMode } from '../utils/tileSelection'
@@ -7,6 +7,7 @@ import { imageExportRegistry } from '../utils/imageExportRegistry'
 import { tileDomRegistry } from '../utils/tileDomRegistry'
 import { collectLiveDragTargets } from '../utils/liveDragTargets'
 import { imageDrawRedoRegistry } from '../utils/imageDrawRedoRegistry'
+import { imageDrawBakeRegistry } from '../utils/imageDrawBakeRegistry'
 import { imageTileEditSize, imageTileViewSize } from '../utils/tileSizing'
 import type { ImageItem } from '../types'
 
@@ -490,6 +491,12 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
     redoStack.current = []
   }, [])
 
+  useLayoutEffect(() => {
+    if (!isEditing) return
+    imageDrawBakeRegistry.set(item.id, handleBake)
+    return () => { imageDrawBakeRegistry.delete(item.id) }
+  }, [item.id, isEditing, handleBake])
+
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <Rnd
@@ -706,7 +713,7 @@ export const ImageTile = memo(function ImageTile({ item, scale, isSelected, isHi
 
           {/* Bake */}
           <button
-            title="Bake annotations into image"
+            title="Bake annotations into image (F3)"
             onMouseDown={(e) => { e.stopPropagation(); handleBake() }}
             className="h-6 px-2 rounded text-[10px] font-semibold bg-emerald-900/70 text-emerald-400 hover:bg-emerald-800 hover:text-emerald-200 shrink-0 transition-colors"
           >
