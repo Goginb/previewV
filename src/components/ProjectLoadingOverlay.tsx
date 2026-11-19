@@ -10,7 +10,7 @@ export const ProjectLoadingOverlay: React.FC = () => {
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-[7000] flex items-center justify-center bg-black/55 backdrop-blur-sm">
+    <div data-project-loading className="fixed inset-0 z-[7000] flex items-center justify-center bg-black/55 backdrop-blur-sm">
       <div
         className="w-[min(92vw,540px)] rounded-2xl border px-5 py-4 shadow-2xl"
         style={{ background: 'var(--menu-bg)', borderColor: 'var(--menu-border)' }}

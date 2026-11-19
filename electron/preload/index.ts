@@ -1,6 +1,7 @@
 import type { PrmProjectScanOptions } from '../../src/utils/studioImportPath'
 import type { PrmProjectBriefRequest } from '../../src/utils/cerebroBrief'
 import { clipboard, contextBridge, ipcRenderer } from 'electron'
+import type { VideoInspectionProgress } from '../../src/utils/videoInspection'
 
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
@@ -46,7 +47,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('generate-video-proxies', payload),
     getVideoFrameInfo: (path: string) => ipcRenderer.invoke('video:get-frame-info', path),
     prepareVideoAudio: (sourcePath: string, playbackPath: string) => ipcRenderer.invoke('video:prepare-audio', { sourcePath, playbackPath }),
-    inspectVideoSources: (payload: { paths: string[]; projectPath?: string | null; parallel?: boolean }) =>
+    inspectVideoSources: (payload: { paths: string[]; projectPath?: string | null; parallel?: boolean; requestId?: string }) =>
       ipcRenderer.invoke('inspect-video-sources', payload),
     confirmGenerateProxies: (payload: { count: number; unsavedProject: boolean }) =>
       ipcRenderer.invoke('confirm-generate-proxies', payload),
@@ -134,6 +135,10 @@ ipcRenderer.on(
     )
   },
 )
+
+ipcRenderer.on('video-inspection-progress', (_event, payload: VideoInspectionProgress) => {
+  window.dispatchEvent(new CustomEvent('video-inspection-progress', { detail: payload }))
+})
 
 // Open a project by file path (Windows double click / file association)
 ipcRenderer.on('app-open-project-by-path', (_event, payload: { path: string }) => {

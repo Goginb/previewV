@@ -19,6 +19,8 @@ import { Readable } from 'stream'
 
 import { imageTileViewSize } from '../../src/utils/tileSizing'
 import { createVideoFrameProbe } from './videoFrameProbe'
+import { createVideoCodecProbe } from './videoCodecProbe'
+import type { VideoInspectionProgress } from '../../src/utils/videoInspection'
 import { createVideoAudioRepair } from './videoAudio'
 import { isSupportedNoteUrl } from '../../src/utils/noteLinks'
 import {
@@ -269,8 +271,6 @@ const rasterPreviewCache = new Map<
   { mtimeMs: number; size: number; previewPath: string; width: number; height: number }
 >()
 const videoProxyCache = new Map<string, { mtimeMs: number; size: number; proxyPath: string }>()
-const proresProbeCache = new Map<string, { mtimeMs: number; size: number; isProres: boolean }>()
-const videoCodecProbeCache = new Map<string, { mtimeMs: number; size: number; codec: string | null }>()
 
 /** Recursive folder import: same extensions as the canvas (video + raster). */
 const FOLDER_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.ogv'])
@@ -600,6 +600,7 @@ function getFfprobePath(): Promise<string> {
   return ffprobePathPromise
 }
 const getVideoFrameInfo = createVideoFrameProbe(getFfprobePath)
+const detectPrimaryVideoCodec = createVideoCodecProbe(getFfprobePath)
 const prepareVideoAudio = createVideoAudioRepair(getFfmpegPath, getFfprobePath, () => join(app.getPath('userData'), 'audio-proxies'))
 
 async function renderViaFfmpegPreview(filePath: string, outputPath: string): Promise<{ width: number; height: number }> {
@@ -705,91 +706,6 @@ async function transcodeVideoProxy(filePath: string, outputPath: string): Promis
   })
 }
 
-async function detectProResCodec(filePath: string): Promise<boolean> {
-  const normalizedPath = normalize(filePath)
-  const stat = await fs.stat(normalizedPath)
-  const cacheKey = normalizePathKey(normalizedPath)
-  const cached = proresProbeCache.get(cacheKey)
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    return cached.isProres
-  }
-
-  const ff = await getFfmpegPath()
-  const probeResult = await new Promise<boolean>((resolve) => {
-    const p = spawn(ff, ['-hide_banner', '-i', normalizedPath], SPAWN_OPTS)
-    let stderr = ''
-    const timeoutId = setTimeout(() => {
-      try {
-        p.kill()
-      } catch {
-        // ignore
-      }
-      resolve(false)
-    }, 15000)
-    p.stderr?.on('data', (d: Buffer) => {
-      stderr += d.toString()
-    })
-    p.on('error', () => {
-      clearTimeout(timeoutId)
-      resolve(false)
-    })
-    p.on('close', () => {
-      clearTimeout(timeoutId)
-      resolve(/\bVideo:\s*prores\b/i.test(stderr))
-    })
-  })
-
-  proresProbeCache.set(cacheKey, {
-    mtimeMs: stat.mtimeMs,
-    size: stat.size,
-    isProres: probeResult,
-  })
-  return probeResult
-}
-
-async function detectPrimaryVideoCodec(filePath: string): Promise<string | null> {
-  const normalizedPath = normalize(filePath)
-  const stat = await fs.stat(normalizedPath)
-  const cacheKey = normalizePathKey(normalizedPath)
-  const cached = videoCodecProbeCache.get(cacheKey)
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    return cached.codec
-  }
-
-  const ff = await getFfmpegPath()
-  const codec = await new Promise<string | null>((resolve) => {
-    const p = spawn(ff, ['-hide_banner', '-i', normalizedPath], SPAWN_OPTS)
-    let stderr = ''
-    const timeoutId = setTimeout(() => {
-      try {
-        p.kill()
-      } catch {
-        // ignore
-      }
-      resolve(null)
-    }, 15000)
-    p.stderr?.on('data', (d: Buffer) => {
-      stderr += d.toString()
-    })
-    p.on('error', () => {
-      clearTimeout(timeoutId)
-      resolve(null)
-    })
-    p.on('close', () => {
-      clearTimeout(timeoutId)
-      const m = /\bVideo:\s*([a-zA-Z0-9_]+)/i.exec(stderr)
-      resolve(m?.[1]?.toLowerCase() ?? null)
-    })
-  })
-
-  videoCodecProbeCache.set(cacheKey, {
-    mtimeMs: stat.mtimeMs,
-    size: stat.size,
-    codec,
-  })
-  return codec
-}
-
 async function transcodeProresPersistentProxy(filePath: string, outputPath: string): Promise<void> {
   const ff = await getFfmpegPath()
   await new Promise<void>((resolve, reject) => {
@@ -876,8 +792,9 @@ async function resolveVideoSourceFromPath(
   const existingProxyPath = options?.existingProxyPath ? normalize(options.existingProxyPath) : null
   const generateProxy = options?.generateProxy === true
   const shouldCheckProres = ext === '.mov'
-  const isProres = shouldCheckProres ? await detectProResCodec(normalizedPath) : false
-  const isMovMjpeg = shouldCheckProres && !isProres && (await detectPrimaryVideoCodec(normalizedPath)) === 'mjpeg'
+  const codec = shouldCheckProres ? await detectPrimaryVideoCodec(normalizedPath) : null
+  const isProres = codec === 'prores'
+  const isMovMjpeg = codec === 'mjpeg'
 
   if (isProres) {
     const proxyDirs = preferredProjectPath
@@ -1202,35 +1119,22 @@ async function inspectVideoSourcePath(
     ? [getProjectProresProxyDir(projectPath), getDesktopProresProxyDir()]
     : [getDesktopProresProxyDir()]
 
-  const isProres = await detectProResCodec(normalizedPath).catch(() => false)
-  if (isProres) {
-    let hasProxy = false
-    try {
-      const sourceStat = await fs.stat(normalizedPath)
-      hasProxy =
-        (await findPersistentProxyInDirs(proxyDirs, normalizedPath, sourceStat.mtimeMs, 'prores')) != null
-    } catch {
-      hasProxy = false
-    }
-
-    return { path: normalizedPath, isProres: true, isMjpeg: false, hasProxy }
-  }
-
-  const isMjpeg = (await detectPrimaryVideoCodec(normalizedPath)) === 'mjpeg'
-  if (!isMjpeg) {
+  const codec = await detectPrimaryVideoCodec(normalizedPath)
+  if (!codec) throw new Error(`Could not read video codec: ${basename(normalizedPath)}`)
+  const isProres = codec === 'prores'
+  const isMjpeg = codec === 'mjpeg'
+  if (!isProres && !isMjpeg) {
     return { path: normalizedPath, isProres: false, isMjpeg: false, hasProxy: false }
   }
 
   let hasProxy = false
   try {
     const sourceStat = await fs.stat(normalizedPath)
-    hasProxy =
-      (await findPersistentProxyInDirs(proxyDirs, normalizedPath, sourceStat.mtimeMs, 'mjpeg')) != null
+    hasProxy = (await findPersistentProxyInDirs(proxyDirs, normalizedPath, sourceStat.mtimeMs, isProres ? 'prores' : 'mjpeg')) != null
   } catch {
     hasProxy = false
   }
-
-  return { path: normalizedPath, isProres: false, isMjpeg: true, hasProxy }
+  return { path: normalizedPath, isProres, isMjpeg, hasProxy }
 }
 
 async function ensureSpecialImagePreview(filePath: string): Promise<{
@@ -2082,7 +1986,7 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('inspect-video-sources', async (_e, payload: { paths?: unknown; projectPath?: unknown; parallel?: unknown }) => {
+  ipcMain.handle('inspect-video-sources', async (event, payload: { paths?: unknown; projectPath?: unknown; parallel?: unknown; requestId?: unknown }) => {
     const incoming =
       Array.isArray(payload?.paths)
         ? payload.paths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
@@ -2092,13 +1996,28 @@ app.whenReady().then(() => {
       typeof payload?.projectPath === 'string' && payload.projectPath.trim().length > 0
         ? normalize(payload.projectPath.trim())
         : null
-    if (payload?.parallel === true) {
-      const results = await mapConcurrent(uniquePaths, 4, path =>
-        inspectVideoSourcePath(path, { projectPath }).catch(() => null),
-      )
-      return results.filter(result => result !== null)
+    let completed = 0
+    const requestId = typeof payload?.requestId === 'string' ? payload.requestId : ''
+    const progress = (path = '', failed = false) => {
+      if (!requestId || event.sender.isDestroyed()) return
+      const data: VideoInspectionProgress = { requestId, completed, total: uniquePaths.length, path, failed }
+      event.sender.send('video-inspection-progress', data)
     }
-    return mapConcurrent(uniquePaths, 1, path => inspectVideoSourcePath(path, { projectPath }))
+    progress()
+    const results = await mapConcurrent(uniquePaths, payload?.parallel === false ? 1 : 4, async path => {
+      let failed = false
+      try {
+        return await inspectVideoSourcePath(path, { projectPath })
+      } catch (error) {
+        failed = true
+        void appendVideoDebugLog(`video inspection failed "${path}": ${String(error)}`)
+        return null
+      } finally {
+        completed++
+        progress(path, failed)
+      }
+    })
+    return results.filter(result => result !== null)
   })
 
   ipcMain.handle(

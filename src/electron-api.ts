@@ -63,6 +63,7 @@ export interface ElectronProjectAPI {
     paths: string[]
     projectPath?: string | null
     parallel?: boolean
+    requestId?: string
   }) => Promise<Array<{ path: string; isProres: boolean; isMjpeg: boolean; hasProxy: boolean }>>
   confirmGenerateProxies: (payload: { count: number; unsavedProject: boolean }) => Promise<boolean>
   pickFolderDialog: () => Promise<string | null>

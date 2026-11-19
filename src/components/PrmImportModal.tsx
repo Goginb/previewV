@@ -75,7 +75,7 @@ export const PrmImportModal: React.FC = () => {
       const state = useCanvasStore.getState()
       const { viewport } = state
       const videoPaths = paths.filter(isVideoFilePath)
-      const generateProxy = await shouldGenerateProxiesForImport(videoPaths, state.currentProjectPath, wholeProject)
+      const generateProxy = await shouldGenerateProxiesForImport(videoPaths, state.currentProjectPath)
       
       // Place new items below existing content, or at screen center if canvas is empty
       const ROW_GAP = 40
