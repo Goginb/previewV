@@ -82,6 +82,7 @@ export interface ElectronProjectAPI {
   sendReviewDelivery: (token:string,choices:DeliveryChoice[]) => Promise<DeliveryResult[]>
   exportScene: (kind: ExportKind, scene: SceneExport, id: string) => Promise<string | null>
   cancelSceneExport: (id: string) => void
+  resolvePrmAudio: (source: string) => Promise<string | null>
   assembleScene: (source: string, priorities: string[]) => Promise<SceneAssembly>
   comparisonSources: (source: string) => Promise<{ paths: string[]; initial: string | null; prm: boolean }>
   stepMediaVersion: (path: string, direction: 'up' | 'down') => Promise<string | null>

@@ -49,15 +49,27 @@ interface PlayerProps {
   playing: boolean
   onPlaying: (value: boolean) => void
   onEnd: () => void
-  staging?: {frame:number; ready():void; fail(message:string):void}
+  prmAudio?: string | null
+  staging?: {frame:number; last?:boolean; start?:boolean; ready():void; fail(message:string):void}
   navigation?: { previous?: () => void; next?: () => void; previousShot?: () => void; nextShot?: () => void }
   ink?: { visible: boolean; marks: FrameDrawing[]; jump?: { frame: number; last?: boolean }; change: (frame: number, strokes: InkStroke[]) => void; erase: (removed: Set<InkStroke>) => void; position: (frame: number) => void; show: () => void }
 }
 
-export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, navigation }: PlayerProps) {
+export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, navigation, prmAudio }: PlayerProps) {
   const primary = useReviewUrl(a)
   const secondary = useReviewUrl(b)
   const left = useRef<HTMLVideoElement | null>(null)
+  const sound = useRef<HTMLAudioElement>(null)
+  const [audio, setAudio] = useState<{source:string; url?:string; ready:boolean}>()
+  useEffect(() => {
+    if (!prmAudio) return
+    let live = true
+    void window.electronAPI?.projectAPI.resolvePrmAudio(prmAudio).then(url=>{
+      if (live) setAudio({source:prmAudio, url:url ?? undefined, ready:!url})
+    },()=>{ if (live) setAudio({source:prmAudio,ready:true}) })
+    return () => {live=false}
+  },[prmAudio])
+  const soundtrack = audio && audio.source===prmAudio ? audio : undefined
   const right = useRef<HTMLVideoElement | null>(null)
   const [ready, setReady] = useState({ a: false, b: false })
   const [time, setTime] = useState(0)
@@ -75,7 +87,7 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, na
   const [error, setError] = useState('')
   const duration = Math.min(...[left.current?.duration, right.current?.duration].filter((v): v is number => !!v && Number.isFinite(v)))
   const end = Number.isFinite(duration) ? duration : 2
-  const loaded = ready.a && (!b || ready.b)
+  const loaded = ready.a && (!b || ready.b) && (!prmAudio || !!soundtrack?.ready)
   const position = useRef(0)
   const onFinish = useRef(onEnd)
   onFinish.current = onEnd
@@ -93,6 +105,7 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, na
   }, [playing, onPlaying, loaded, failed, !!staging])
   const seek = (target: number) => {
     for (const video of [left.current, right.current]) if (video?.readyState) video.currentTime = target
+    if (sound.current?.readyState) sound.current.currentTime = target
     position.current = target
     setTime(target)
   }
@@ -102,29 +115,32 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, na
   }, [loaded, ink?.jump, info, a.type])
   const stageCallbacks = useRef(staging)
   stageCallbacks.current = staging
+  const stageDone = useRef(false)
   useEffect(() => {
+    stageDone.current = false
     if (!staging) return
     if (failed) { stageCallbacks.current?.fail(failed); return }
+    if (staging.start) return
     // A failed metadata probe must not leave a hidden replacement waiting indefinitely.
-    const timer = window.setTimeout(() => stageCallbacks.current?.fail('Не удалось подготовить соседнюю версию.'), 30000)
+    const timer = window.setTimeout(() => { if (!stageDone.current) stageCallbacks.current?.fail('Не удалось подготовить кадр.') }, 30000)
     return () => window.clearTimeout(timer)
-  }, [!!staging, failed])
+  }, [!!staging, staging?.frame, staging?.last, staging?.start, failed])
   useEffect(() => {
-    if (!staging || !loaded || failed || (a.type === 'video' && !info)) return
+    if (!staging || !loaded || failed || (a.type === 'video' && !info && !staging.start)) return
     const video = left.current
     let paint = 0
     const presented = () => {
       cancelAnimationFrame(paint)
-      paint = requestAnimationFrame(() => { paint = requestAnimationFrame(() => stageCallbacks.current?.ready()) })
+      paint = requestAnimationFrame(() => { paint = requestAnimationFrame(() => {stageDone.current=true; stageCallbacks.current?.ready()}) })
     }
-    if (video && info) {
-      const target = timeForFrame(staging.frame,info)
+    if (video && (info || staging.start)) {
+      const target = staging.start ? 0 : timeForFrame(staging.last ? info!.frameCount : staging.frame,info!)
       video.addEventListener('seeked', presented)
-      seek(target)
+      if (Math.abs(video.currentTime-target)>0.000001) seek(target)
       if (!video.seeking && video.readyState >= 2) presented()
     } else presented()
     return () => {cancelAnimationFrame(paint); video?.removeEventListener('seeked',presented)}
-  }, [!!staging, staging?.frame, loaded, failed, info, a.type])
+  }, [!!staging, staging?.frame, staging?.last, staging?.start, loaded, failed, info, a.type])
   const back = loaded && !failed && (a.type === 'image' || info) && (frame > 1 || !!navigation?.previousShot)
   const forward = loaded && !failed && (a.type === 'image' || info) && (frame < (info?.frameCount ?? 1) || !!navigation?.nextShot)
   function stepFrame(direction: -1 | 1) {
@@ -149,6 +165,11 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, na
     if (!playing || !loaded || failed) return
     const videos = [left.current, right.current].filter((v): v is HTMLVideoElement => !!v)
     const master = videos[0]
+    const audioEl = sound.current
+    const syncSound = (t:number) => {
+      if (!audioEl || audioEl.seeking || t >= audioEl.duration) return
+      if (Math.abs(audioEl.currentTime-t) > .065) audioEl.currentTime = t
+    }
     let active = true, frame = 0
     if (position.current >= end - 0.005) seek(0)
     let last = performance.now()
@@ -159,14 +180,38 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, na
       position.current = t
       setTime(t)
       if (t >= end - 0.001 || videos.some(v => v.ended)) { onFinish.current(); return }
+      syncSound(t)
       if (videos.length === 2 && !videos[1].seeking && Math.abs(videos[1].currentTime - t) > 0.045) videos[1].currentTime = t
       frame = requestAnimationFrame(tick)
     }
+    const pauseSound = () => audioEl?.pause()
+    const playSound = () => {
+      const t = master?.currentTime ?? position.current
+      if (!active || !audioEl || t >= audioEl.duration || master?.seeking || master?.paused) return
+      syncSound(t)
+      if (audioEl.paused) void audioEl.play().catch((reason:Error) => {
+        if (active && reason.name !== 'AbortError' && prmAudio) setAudio({source:prmAudio,ready:true})
+      })
+    }
+    master?.addEventListener('waiting',pauseSound)
+    master?.addEventListener('seeking',pauseSound)
+    master?.addEventListener('playing',playSound)
+    master?.addEventListener('seeked',playSound)
+    if (audioEl && !master) playSound()
     Promise.all(videos.map(v => v.play())).then(() => {
       if (active) { last = performance.now(); frame = requestAnimationFrame(tick) }
     }, () => { if (active) { setError('Не удалось начать воспроизведение.'); onPlaying(false) } })
-    return () => { active = false; cancelAnimationFrame(frame); videos.forEach(v => v.pause()) }
-  }, [playing, loaded, failed, end, onPlaying])
+    return () => {
+      active = false
+      cancelAnimationFrame(frame)
+      master?.removeEventListener('waiting',pauseSound)
+      master?.removeEventListener('seeking',pauseSound)
+      master?.removeEventListener('playing',playSound)
+      master?.removeEventListener('seeked',playSound)
+      videos.forEach(v => v.pause())
+      pauseSound()
+    }
+  }, [playing, loaded, failed, end, onPlaying, soundtrack?.url])
 
   const layer = (media: ReviewSource, src: string, side: 'a' | 'b') => {
     if (!src) return null
@@ -177,13 +222,16 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, na
       }
       setReady(prev => prev[side] ? prev : { ...prev, [side]: true })
     }
-    const fail = () => { setError('Не удалось открыть ' + media.name); onPlaying(false) }
+    const fail = () => { setError('Не удалось открыть ' + media.name); if (!staging) onPlaying(false) }
     return media.type === 'video'
-      ? <video ref={side === 'a' ? left : right} src={src} muted={side === 'b' && a.type === 'video'} playsInline preload="auto"
+      ? <video ref={side === 'a' ? left : right} src={src} muted={!!soundtrack?.url || (side === 'b' && a.type === 'video')} playsInline preload="auto"
           onLoadedData={mark} onError={fail} className="h-full w-full object-contain" />
       : <img src={src} alt={media.name} draggable={false} onLoad={mark} onError={fail} className="h-full w-full object-contain" />
   }
   return <>
+    {soundtrack?.url && <audio key={soundtrack.url} ref={sound} src={soundtrack.url} preload="auto"
+      onCanPlay={()=>setAudio(prev=>prev && prev.url===soundtrack.url && !prev.ready ? {...prev,ready:true} : prev)}
+      onError={()=>setAudio({source:soundtrack.source,ready:true})} />}
     <div className="review-viewport">
       {layer(a, primary.url, 'a')}
       {ink && loaded && size.width > 0 && frame > 0 && <FrameInk {...size} strokes={ink.visible ? strokes : []} color={color}

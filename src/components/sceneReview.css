@@ -79,6 +79,8 @@
 .cut-notes .cut-mark.selected {outline:1px solid white;outline-offset:1px}
 .cut-column .cut-clip {border:1px solid #202c3f;border-radius:3px;padding:4px 6px;text-align:left;overflow:hidden;background:#3a536f;color:#f2f5fa;cursor:grab}
 .cut-column .cut-clip[aria-pressed=true] {background:#486b91;border:1px solid #bcdfff}
+.prm-audio-label,.prm-audio-clip {grid-row:4;height:23px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:2px 5px;font-size:11px}
+.prm-audio-clip.has-audio {background:#234d40;color:#d1eddf;border:1px solid #345f4f;border-radius:2px}
 .cut-clip b,.cut-clip small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cut-clip small {font-size:10px;color:#d0e3f5}
 .cut-head {pointer-events:none;position:absolute;top:0;bottom:0;border-left:1px solid #73d1ff;z-index:2}

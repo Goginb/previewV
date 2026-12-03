@@ -21,7 +21,7 @@ import { imageTileViewSize } from '../../src/utils/tileSizing'
 import { createVideoFrameProbe } from './videoFrameProbe'
 import { createVideoCodecProbe } from './videoCodecProbe'
 import type { VideoInspectionProgress } from '../../src/utils/videoInspection'
-import { createVideoAudioRepair } from './videoAudio'
+import { createVideoAudioRepair, createPrmAudioCache, hasAudioStream } from './videoAudio'
 import { isSupportedNoteUrl } from '../../src/utils/noteLinks'
 import {
   deserializeProject,
@@ -604,6 +604,7 @@ function getFfprobePath(): Promise<string> {
 }
 const getVideoFrameInfo = createVideoFrameProbe(getFfprobePath)
 const detectPrimaryVideoCodec = createVideoCodecProbe(getFfprobePath)
+const preparePrmAudio = createPrmAudioCache(getFfmpegPath, () => join(app.getPath('userData'), 'PreviewV-prm-audio'))
 const prepareVideoAudio = createVideoAudioRepair(getFfmpegPath, getFfprobePath, () => join(app.getPath('userData'), 'audio-proxies'))
 
 async function renderViaFfmpegPreview(filePath: string, outputPath: string): Promise<{ width: number; height: number }> {
@@ -2138,7 +2139,11 @@ app.whenReady().then(() => {
     } finally { await fs.rm(temp, {force:true}) }
     return file
   })
-  ipcMain.handle('review:assemble-scene', (_event, source: string, priorities: string[]) => assembleScene(source, priorities))
+  ipcMain.handle('review:assemble-scene', (_event, source: string, priorities: string[]) => assembleScene(source, priorities, async file => hasAudioStream(file, await getFfprobePath())))
+  ipcMain.handle('review:prm-audio', async (_event, source: string) => {
+    const file = await preparePrmAudio(source)
+    return file ? localPathToMediaUrl(file) : null
+  })
   ipcMain.handle('review:comparison-sources', (_event, source: string) => comparisonSources(source))
   ipcMain.handle('media:step-version', async (_event, path: string, direction: string) => {
     if (typeof path !== 'string' || !['up','down'].includes(direction)) return null

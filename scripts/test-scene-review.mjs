@@ -21,7 +21,7 @@ function clip(relative, color, sound = false, rate = 24) {
 clip('_dailies/SH_10/SH_10_comp_v2.mp4','red')
 const a = clip('_dailies/SH_10/SH_10_comp_v10.mp4','blue')
 const b = clip('_dailies/SH_2/SH_2_comp_v1.mp4','lime')
-clip('_prm/SH_2_prm.mp4','gray')
+clip('_prm/SH_2_prm.mp4','gray',true)
 clip('_prm/SH_12_prm.mp4','white')
 const project = path.join(root,'scene.previewv')
 const baseline = [a,b].map((file,i) => ({ id: 'shot'+i, type: 'video', x: 20+i*230, y: 120, width: 205, height: 160, aspectApplied: true, fileName: path.basename(file), videoPath: file }))
@@ -163,7 +163,7 @@ async function checkMultipleCuts() {
     assert.equal(saved.length,i+2)
     assert.equal(saved.find(e=>e.assembly.name===name).assembly.shots[0].path,two)
     const original=saved.find(e=>e.assembly.name==='SH')
-    assert.equal(original.drawings.find(m=>m.shot==='sh_10').comment,'Проверить край Б, Ю.')
+    assert.equal(original.drawings.find(m=>m.shot==='sh_10').comment,nativeExport ? 'Проверить край' : 'Проверить край Б, Ю.')
     assert.match(original.assembly.shots.find(s=>s.id==='sh_10').path,/v10\.mp4$/)
   }
   importPath=undefined
@@ -288,7 +288,7 @@ async function checkExports() {
   await debug('Input.dispatchMouseEvent',{type:'mouseMoved',x:x+dx,y,buttons:1})
   await debug('Input.dispatchMouseEvent',{type:'mouseReleased',x:x+dx,y,button:'left',clickCount:1})
   await until(()=>evaluate("!!document.querySelector('.cut-mark.range')"),'stretch native marker')
-  await evaluate("document.querySelector('.cut-inspector textarea').focus()")
+  await evaluate("document.querySelector('.cut-inspector textarea').select()")
   await debug('Input.insertText',{text:'Проверить край'})
   const lista=await exportTo('mirada','PreviewV-native-'+path.basename(root)+'.lista')
   const sql=q=>execFileSync('sqlite3',['-readonly',lista,q],{windowsHide:true,encoding:'utf8'}).trim()
@@ -346,11 +346,39 @@ app.whenReady().then(async()=>{
     await openScene()
     assert.deepEqual(await ids(),['sh_2','sh_10','sh_12'])
     assert.match(await evaluate("document.querySelector('[data-shot=sh_12]').textContent"),/ПРМ/)
-    await until(()=>evaluate("!document.querySelector('[aria-label=Воспроизвести]')?.disabled && document.querySelector('.review-viewport video')?.readyState>=2"),'clip ready')
+    await until(()=>evaluate("!document.querySelector('[aria-label=Воспроизвести]')?.disabled && document.querySelector('.montage-player audio')?.readyState>=3 && document.querySelector('[data-preroll] video')?.readyState>=3"),'PRM audio and next video primed')
+    assert.equal(await evaluate("document.querySelectorAll('.prm-audio-clip.has-audio').length"),1)
+    await evaluate(`(()=>{
+      window.nextDecoder=document.querySelector('[data-preroll] video')
+      window.cutPaints=[]
+      function sample(){
+        const player=document.querySelector('.montage-player:not(.staging)'), video=player?.querySelector('video')
+        const shot=document.querySelector('.review-current strong')?.textContent
+        window.cutPaints.push({shot,ready:video?.readyState,overlay:!!player?.querySelector('.review-overlay-status'),time:video?.currentTime,at:performance.now()})
+        if(shot!=='SH_12')requestAnimationFrame(sample)
+      }
+      requestAnimationFrame(sample)
+    })()`)
     await evaluate("document.querySelector('[aria-label=Воспроизвести]').click()")
+    await until(()=>evaluate("(()=>{const p=document.querySelector('.montage-player:not(.staging)'),a=p.querySelector('audio'),v=p.querySelector('video');return a && !a.paused && a.currentTime>.08 && v.muted && Math.abs(a.currentTime-v.currentTime)<.09})()"),'PRM plays in sync')
     await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').getAttribute('aria-pressed')==='true'"),'sequence advances')
+    assert.ok(await evaluate("document.querySelector('.montage-player:not(.staging) video')===window.nextDecoder"),'promoted the already decoded frame')
     await until(()=>evaluate("document.querySelector('[data-shot=sh_12]').getAttribute('aria-pressed')==='true'"),'sequence reaches PRM')
-    await until(()=>evaluate("!!document.querySelector('[aria-label=Воспроизвести]')"),'sequence ends')
+    await until(()=>evaluate("!!document.querySelector('.montage-player:not(.staging) [aria-label=Воспроизвести]')"),'sequence ends')
+    const paints = await evaluate("window.cutPaints")
+    assert.ok(paints.length>5 && paints.every(p=>p.ready>=2 && !p.overlay),'every displayed shot had a decoded picture')
+    const cut = paints.findIndex(p=>p.shot==='SH_10')
+    assert.ok(cut>0 && paints[cut].at-paints[cut-1].at<100 && paints[cut-1].time>1.18,'cut directly from the end of the outgoing shot')
+    if (process.argv.includes('--native-export')) {
+      const movie = await exportTo('movie','PRM-audio.mp4')
+      const pcm = execFileSync(ffmpeg,['-v','error','-i',movie,'-map','0:a:0','-ac','1','-ar','8000','-f','s16le','pipe:1'],{windowsHide:true})
+      const peak = seconds => {
+        let value=0
+        for(let i=seconds*16000;i<seconds*16000+1600;i+=2) value=Math.max(value,Math.abs(pcm.readInt16LE(i)))
+        return value
+      }
+      assert.ok(peak(.5)>500 && peak(1.5)<100 && peak(3)<100,'PRM audio only under its matching shot in MP4')
+    }
     await evaluate("document.querySelector('[data-shot=sh_10]').click()")
     await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').getAttribute('aria-pressed')==='true'"),'select clip to reorder')
     await key('ArrowDown',40,1)

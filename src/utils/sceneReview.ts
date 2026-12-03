@@ -7,6 +7,8 @@ export interface SceneShot {
   kind: 'daily' | 'prm' | 'file'
   /** Self-contained copy for a generated image imported from the board. */
   imageData?: string
+  /** Source PRM with an audio stream. null means the scene was checked. */
+  prmAudio?: string | null
 }
 
 export interface SceneAssembly {
@@ -43,6 +45,7 @@ export function readSceneEdits(raw: unknown): SceneEdit[] {
         Array.isArray(edit.assembly.shots) ? { assembly: { name: edit.assembly.name, directory: edit.assembly.directory,
           shots: edit.assembly.shots.filter((shot: SceneShot) => shot && typeof shot.id === 'string' && typeof shot.name === 'string' &&
             typeof shot.path === 'string' && ['file','daily','prm'].includes(shot.kind) &&
+            (shot.prmAudio == null || typeof shot.prmAudio === 'string') &&
             (shot.imageData === undefined || (typeof shot.imageData === 'string' && shot.imageData.startsWith('data:image/')))) } } : {}),
       ...(Array.isArray(edit.drawings) ? { drawings: edit.drawings.filter(validDrawing) } : {}) }))
 }

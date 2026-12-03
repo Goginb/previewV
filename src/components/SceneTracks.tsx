@@ -121,6 +121,7 @@ export function SceneTracks({shots,marks,active,frame,selected,reveal,visible,to
     return ()=>{live=false}
   },[paths])
   useEffect(()=>{setMenu(undefined)},[paths])
+  const audioLane = shots.some(shot=>!!shot.prmAudio)
   let elapsed=0
   const revealed = useRef<typeof reveal>()
   useLayoutEffect(() => {
@@ -163,7 +164,7 @@ export function SceneTracks({shots,marks,active,frame,selected,reveal,visible,to
         <span key={lane} className={i?'video-label':'ink-label'} draggable title="Перетащить дорожку"
           onDragStart={e=>{e.dataTransfer.setData('text/previewv-lane',lane);e.dataTransfer.effectAllowed='move'}}
           onDragOver={e=>{if(e.dataTransfer.types.includes('text/previewv-lane'))e.preventDefault()}}
-          onDrop={e=>{const from=e.dataTransfer.getData('text/previewv-lane');if(from){e.preventDefault();e.stopPropagation();if(from!==lane)flipTracks()}}}>{lane}</span>)}</div>
+          onDrop={e=>{const from=e.dataTransfer.getData('text/previewv-lane');if(from){e.preventDefault();e.stopPropagation();if(from!==lane)flipTracks()}}}>{lane}</span>)}{audioLane && <span className="prm-audio-label" title="Звук из ПРМ">A1 · ПРМ</span>}</div>
       {shots.map(shot=>{
         const meta=media[shot.path], duration=meta?.duration ?? 2, count=meta?.count ?? 1
         const start=elapsed;elapsed+=duration
@@ -189,6 +190,8 @@ export function SceneTracks({shots,marks,active,frame,selected,reveal,visible,to
             onDragStart={e=>{e.dataTransfer.setData('text/previewv-shot',shot.id);e.dataTransfer.effectAllowed='move'}}
             >
             <b>{shot.name}</b><small>{shot.kind==='prm'?'ПРМ':shot.kind==='file'?'Импорт':'Дейлик'}</small></button>
+          {audioLane && <div className={'prm-audio-clip'+(shot.prmAudio?' has-audio':'')} title={shot.prmAudio ?? undefined}>
+            {shot.prmAudio && shot.prmAudio.split(/[/\\]/).pop()}</div>}
           {focused && <i className="cut-head" style={{left:(Math.min(count,frame)-1)/count*100+'%'}}><span className="cut-handle" title="Перемотка монтажа"/></i>}
         </div>
       })}

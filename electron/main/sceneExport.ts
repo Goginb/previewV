@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { isMediaFilePath, isVideoFilePath } from '../../src/utils/mediaFileExtensions'
 import { validDrawing, type ExportKind, type SceneExport } from '../../src/utils/sceneDrawings'
 import type { VideoFrameInfo } from '../../src/utils/videoFrames'
+import { hasAudioStream } from './videoAudio'
 import { installReviewDelivery, writeMirada } from './nativeReview'
 import { sceneInkAss } from './sceneInkAss'
 import { writeStoryboard, type StoryCard } from './sceneStoryboard'
@@ -106,11 +107,13 @@ async function renderExport(kind: ExportKind, scene: SceneExport, work: string, 
         }
       } else {
         const segment = 'shot-'+i+'.mov'
-        const silent = !meta.streams.some(s => s.codec_type === 'audio')
+        const prm = shot.prmAudio && shot.prmAudio!==source && await hasAudioStream(shot.prmAudio,probe).catch(()=>false) ? shot.prmAudio : null
+        const silent = !prm && !meta.streams.some(s => s.codec_type === 'audio')
         const args = still ? ['-loop','1','-framerate','24'] : []
         args.push('-i',source)
+        if (prm) args.push('-i',prm)
         if (silent) args.push('-f','lavfi','-i','anullsrc=r=48000:cl=stereo')
-        await encode([...args,'-map','0:V:0','-map',silent?'1:a:0':'0:a:0','-map_metadata','-1',
+        await encode([...args,'-map','0:V:0','-map',silent || prm?'1:a:0':'0:a:0','-map_metadata','-1',
           '-vf',filter+',pad=1280:720:(ow-iw)/2:(oh-ih)/2','-c:v','libx264','-preset','veryfast','-crf','18','-pix_fmt','yuv420p',
           '-fps_mode','vfr','-enc_time_base','1:90000','-video_track_timescale','90000',
           '-af','aresample=48000:async=1:first_pts=0,apad','-ac','2','-ar','48000','-c:a','pcm_s16le','-t',String(info.duration),segment])

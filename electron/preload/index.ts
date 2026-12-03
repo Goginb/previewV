@@ -64,6 +64,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sendReviewDelivery: (token:string,choices:unknown[]) => ipcRenderer.invoke('review:send-delivery',token,choices),
     exportScene: (kind: ExportKind, scene: SceneExport, id: string) => ipcRenderer.invoke('review:export', kind, scene, id),
     cancelSceneExport: (id: string) => ipcRenderer.send('review:cancel-export', id),
+    resolvePrmAudio: (source: string) => ipcRenderer.invoke('review:prm-audio', source),
     assembleScene: (source: string, priorities: string[]) => ipcRenderer.invoke('review:assemble-scene', source, priorities),
     comparisonSources: (source: string) => ipcRenderer.invoke('review:comparison-sources', source),
     stepMediaVersion: (path: string, direction: string) => ipcRenderer.invoke('media:step-version',path,direction),

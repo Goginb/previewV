@@ -100,6 +100,23 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
   const shots = useMemo(() => orderedShots(scene?.shots ?? [], edit), [scene,edit?.order,edit?.hidden])
   const active = shots.find(s => s.id === activeId) || shots[0]
   const index = shots.findIndex(s => s.id === active?.id)
+  type Cut = {from:string; shot:string; frame:number; last?:boolean; mark?:FrameDrawing; autoplay?:boolean}
+  const [cut,setCut] = useState<Cut>()
+  const request = cut?.from===active?.id ? cut : undefined
+  const standby = request ? shots.find(s=>s.id===request.shot) : shots[index+1]
+  const start = !request || (!request.last && request.frame===1)
+  const standbyKey = standby && JSON.stringify([active?.id, standby.id,standby.path,standby.prmAudio,request?.frame ?? 1,!!request?.last])
+  const [prepared,setPrepared] = useState<{key:string;error?:string}>()
+  const promote = (target:Cut) => {
+    setJump(undefined); setSelectedMark(target.mark); setFrame(target.frame)
+    setActiveId(target.shot); setCut(undefined); setPrepared(undefined)
+  }
+  useLayoutEffect(()=>{
+    if (!request || !standbyKey || prepared?.key!==standbyKey) return
+    if (prepared.error) {setMessage(prepared.error);setPlaying(false);setCut(undefined)}
+    else promote(request)
+  },[request,standbyKey,prepared])
+  useEffect(()=>{ if (cut && (!request || !standby)) setCut(undefined) },[cut,request,standby])
   const currentShot = useRef(active)
   currentShot.current = active
   const entries = useMemo(() => {
@@ -118,9 +135,13 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
   const nextMark = entries.find(entry=>entry.position > index || (entry.position===index && entry.mark.frame>frame))
   function goTo(shot:string, at:number, mark?:FrameDrawing, last=false) {
     versionJob.current?.finish(); versionJob.current=undefined
-    setReplacement(undefined); setPlaying(false); setActiveId(shot); setFrame(at)
-    setJump({shot,frame:at,last}); setSelectedMark(mark)
+    setReplacement(undefined); setPlaying(false)
     if (mark) { setShowInk(true); setReveal({shot,frame:at}) }
+    if (active && shot!==active.id) {
+      setCut({from:active.id,shot,frame:at,last,mark})
+    } else {
+      setCut(undefined); setJump({shot,frame:at,last}); setFrame(at); setSelectedMark(mark)
+    }
   }
   function goToEntry(entry: MontageComment) { goTo(entry.shot.id,entry.mark.frame,entry.mark) }
   function changeMark(old:FrameDrawing,next:FrameDrawing|null) {
@@ -168,7 +189,10 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
     try {
       const saved = useCanvasStore.getState().sceneEdits.find(e =>
         savedKey ? e.scene === savedKey : source && e.anchor === source)
-      if (initial && saved?.assembly) { setSceneKey(saved.scene); return }
+      if (initial && saved?.assembly) {
+        setSceneKey(saved.scene)
+        if (!saved.anchor || !saved.assembly.shots.some(s=>s.kind!=='file' && s.prmAudio===undefined)) return
+      }
       const anchor = saved?.anchor ?? source
       const assembly = anchor ? await window.electronAPI!.projectAPI.assembleScene(anchor, useUiStore.getState().dailiesPriorities) :
         { directory: '', name: saved?.assembly?.name ?? 'Монтаж', shots: [] }
@@ -177,7 +201,14 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
       assembly.name = saved?.assembly?.name ?? distinctMontageName(assembly.name, useCanvasStore.getState().sceneEdits,key)
       const current = useCanvasStore.getState().sceneEdits.find(e => e.scene === key)
       setSceneKey(key)
-      if (initial && current?.assembly) return
+      if (initial && current?.assembly) {
+        const audio = new Map(assembly.shots.map(s=>[s.id, s.prmAudio]))
+        if (current.assembly.shots.some(s=>s.kind!=='file' && s.prmAudio===undefined)) {
+          storeEdit({...current, assembly:{...current.assembly, shots:current.assembly.shots.map(s=>
+            s.kind==='file' || s.prmAudio!==undefined ? s : {...s,prmAudio:audio.get(s.id) ?? null})}}, false)
+        }
+        return
+      }
       const imported = current?.assembly?.shots.filter(s => s.kind === 'file') ?? []
       let updated = imported
       const files = imported.filter(s => !s.imageData).map(s => s.path)
@@ -198,7 +229,7 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
       const nextShots = [...assembly.shots, ...extra]
       const old = latest?.assembly?.shots
       if (!old || old.length !== nextShots.length || nextShots.some((s,i) =>
-        s.path !== old[i].path || s.id !== old[i].id || s.kind !== old[i].kind || s.name !== old[i].name)) {
+        s.path !== old[i].path || s.id !== old[i].id || s.kind !== old[i].kind || s.prmAudio !== old[i].prmAudio || s.name !== old[i].name)) {
         storeEdit({ order: [], hidden: [], ...latest, scene: key, anchor, assembly: { ...assembly, shots: nextShots } }, !initial)
       }
       setMessage(initial ? '' : 'Версии проверены')
@@ -229,12 +260,10 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
       exportId.current = ''
     }
   }, [])
+  const queuedVersion = useRef<{shot:string;code:string}>()
   useEffect(()=>{
-    const step = async (e:KeyboardEvent) => {
-      if (!active || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || !['ArrowUp','ArrowDown'].includes(e.code) ||
-        delivery || picking || active.imageData || isTypingTarget(e)) return
-      e.preventDefault();e.stopImmediatePropagation()
-      if (stepping.current || replacement || busyRef.current || e.repeat) return
+    const step = async (code:string) => {
+      if (!active || active.imageData || stepping.current || replacement || busyRef.current || delivery || picking) return
       stepping.current=true
       let finish!:()=>void
       const done=new Promise<void>(resolve=>{finish=resolve})
@@ -243,7 +272,7 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
       let staged=false
       const current=active
       try {
-        const path=await window.electronAPI!.projectAPI.stepMediaVersion(current.path,e.code==='ArrowUp'?'up':'down')
+        const path=await window.electronAPI!.projectAPI.stepMediaVersion(current.path,code==='ArrowUp'?'up':'down')
         if (versionJob.current !== job || !mounted.current || currentShot.current?.id !== current.id || currentShot.current.path !== current.path) return
         if (!path) {setMessage('Соседней версии нет.');return}
         setPlaying(false)
@@ -251,9 +280,22 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
       } catch (err) {if(mounted.current)setMessage(String(err))}
       finally {stepping.current=false; if (!staged) job.finish()}
     }
-    window.addEventListener('keydown',step,true)
-    return ()=>window.removeEventListener('keydown',step,true)
-  },[active,frame,delivery,picking,replacement,playing])
+    const onKey = (e:KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || !['ArrowUp','ArrowDown'].includes(e.code) ||
+          delivery || picking || isTypingTarget(e)) return
+      e.preventDefault();e.stopImmediatePropagation()
+      if (e.repeat) return
+      if (request && !request.autoplay) queuedVersion.current={shot:request.shot,code:e.code}
+      else void step(e.code)
+    }
+    if (!request && queuedVersion.current) {
+      const queued = queuedVersion.current
+      queuedVersion.current=undefined
+      if (active?.id===queued.shot) void step(queued.code)
+    }
+    window.addEventListener('keydown',onKey,true)
+    return ()=>window.removeEventListener('keydown',onKey,true)
+  },[active,frame,delivery,picking,replacement,playing,request])
   useEffect(() => {
     if (replacement && (replacement.shot!==active?.id || replacement.from!==active?.path || picking)) {
       versionJob.current?.finish(); versionJob.current=undefined; setReplacement(undefined)
@@ -338,10 +380,12 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
   useEffect(() => {
     function command(action: string) {
       if (!edit || delivery || picking || busyRef.current) return
-      if (action === 'delete' && active) {
-        setPlaying(false); setSelectedMark(undefined)
-        setActiveId(shots[index + 1]?.id ?? shots[index - 1]?.id ?? '')
-        changeOrder(shots.filter(s => s.id !== active.id).map(s => s.id), [...hidden, active.id])
+      const target = request ? standby : active
+      if (action === 'delete' && target) {
+        const position = shots.indexOf(target)
+        setCut(undefined); setPlaying(false); setSelectedMark(undefined)
+        setActiveId(shots[position + 1]?.id ?? shots[position - 1]?.id ?? '')
+        changeOrder(shots.filter(s => s.id !== target.id).map(s => s.id), [...hidden, target.id])
       }
       if (action === 'undo' || action === 'redo') {
         const {past, future} = history.current
@@ -382,23 +426,29 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
     {active && !picking && <>
       <div className="review-current"><strong>{active.name}</strong><span title={active.path}>{diskSource(active.path).name}</span></div>
       <div className="montage-view">
-      {[active.path, ...(replacement?.shot===active.id && replacement.from===active.path ? [replacement.path] : [])].map(path=>{
-        const pending = path!==active.path ? replacement : undefined
-        return <div className={pending ? 'montage-player staging' : 'montage-player'} aria-hidden={pending ? true : undefined} key={active.id+'|'+path}>
-        <ReviewPlayer a={active.imageData ? {type:"image",name:active.name,url:active.imageData} : diskSource(path)}
-          staging={pending ? {frame:pending.frame,ready:commitVersion,fail:reason=>{versionJob.current?.finish();versionJob.current=undefined;setReplacement(undefined);setMessage(reason)}} : undefined}
+      {[active, ...(replacement?.shot===active.id && replacement.from===active.path ? [{...active,path:replacement.path}] : []),
+        ...(standby ? [standby] : [])].map(shot=>{
+        const pending = shot.id===active.id && shot.path!==active.path ? replacement : undefined
+        const preroll = shot.id!==active.id
+        const hidden = !!pending || preroll
+        return <div className={'montage-player'+(hidden?' staging':'')} data-preroll={preroll || undefined} aria-hidden={hidden || undefined} key={shot.id+'|'+shot.path}>
+        <ReviewPlayer a={shot.imageData ? {type:"image",name:shot.name,url:shot.imageData} : diskSource(shot.path)} prmAudio={shot.prmAudio}
+          staging={pending ? {frame:pending.frame,ready:commitVersion,fail:reason=>{versionJob.current?.finish();versionJob.current=undefined;setReplacement(undefined);setMessage(reason)}} :
+            preroll && standbyKey ? {frame:request?.frame ?? 1,last:request?.last,start,
+              ready:()=>setPrepared({key:standbyKey}),fail:error=>setPrepared({key:standbyKey,error})} : undefined}
           navigation={{previous:prevMark ? ()=>goToEntry(prevMark) : undefined, next:nextMark ? ()=>goToEntry(nextMark) : undefined,
             previousShot:index>0 ? ()=>goTo(shots[index-1].id,1,undefined,true) : undefined,
             nextShot:index+1<shots.length ? ()=>goTo(shots[index+1].id,1) : undefined}}
           ink={{
-            visible:showInk, marks:edit?.drawings?.filter(mark=>mark.shot===active.id) ?? [],
-            jump:!pending && jump?.shot===active.id ? jump : undefined, show:()=>setShowInk(true),
+            visible:showInk, marks:edit?.drawings?.filter(mark=>mark.shot===shot.id) ?? [],
+            jump:!hidden && jump?.shot===active.id ? jump : undefined, show:()=>setShowInk(true),
             position:setFrame, erase:removed=>updateDrawings((edit?.drawings ?? []).map(m=>({...m,strokes:m.strokes.filter(s=>!removed.has(s))})).filter(m=>m.strokes.length)),
             change:(at,strokes)=>{updateDrawings(replaceDrawing(edit?.drawings ?? [],active.id,at,strokes,active.path));setSelectedMark({shot:active.id,frame:at})}
-          }} playing={playing && !pending} onPlaying={setPlaying} onEnd={()=>{
-            const next = shots[index+1]
-            if(next){setJump(undefined);setSelectedMark(undefined);setActiveId(next.id)}
-            else setPlaying(false)
+          }} playing={playing && !hidden} onPlaying={setPlaying} onEnd={()=>{
+            if (!standby || !standbyKey) {setPlaying(false);return}
+            const target = {from:active.id,shot:standby.id,frame:1,autoplay:true}
+            if (prepared?.key===standbyKey && !prepared.error) promote(target)
+            else setCut(target)
           }}/>
         </div>
       })}
@@ -406,7 +456,7 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
       </div>
     </>}
     {scene && <>
-      <SceneTracks shots={shots} marks={edit?.drawings ?? []} active={active} frame={frame} visible={showInk}
+      <SceneTracks shots={shots} marks={edit?.drawings ?? []} active={request && !request.autoplay ? standby : active} frame={request && !request.autoplay ? request.frame : frame} visible={showInk}
         initialView={edit?.view} onView={(zoom,scroll) => {timelineView.current={zoom,scroll}}}
         videoFirst={!!edit?.videoFirst} flipTracks={() => { if (edit) storeEdit({...edit, videoFirst:!edit.videoFirst}) }}
         addFiles={addFiles} pickDisk={async () => { try { addFiles(await window.electronAPI!.projectAPI.pickMontageFiles()) } catch (err) { setMessage(String(err)) } }}

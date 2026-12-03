@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { VideoAudioResult } from '../../src/utils/videoAudio'
 
 const spawnOptions = process.platform === 'win32' ? { windowsHide: true } : {}
@@ -26,6 +26,33 @@ export async function hasAudioStream(filePath: string, ffprobe: string): Promise
   const streams = JSON.parse(output).streams
   return Array.isArray(streams) && streams.length > 0
 }
+/** Decode only the sound from the PRM; the daily stays on its own video decoder. */
+export function createPrmAudioCache(ffmpegPath: () => Promise<string>, directory: () => string) {
+  const pending = new Map<string, Promise<string>>()
+  return async (source: string) => {
+    if (typeof source !== 'string' || !path.isAbsolute(source)) return null
+    const stat = await fs.stat(source)
+    const key = createHash('sha256').update(JSON.stringify([source,stat.size,stat.mtimeMs])).digest('hex')
+    const output = path.join(directory(), key + '.mp4')
+    if (await fs.stat(output).then(s => s.isFile() && s.size > 0, () => false)) return output
+    const existing = pending.get(key)
+    if (existing) return existing
+    const prepare = async () => {
+      await fs.mkdir(directory(), {recursive:true})
+      const temporary = path.join(directory(), randomUUID() + '.mp4')
+      try {
+        await run(await ffmpegPath(), ['-nostdin','-v','error','-i',source,'-map','0:a:0','-vn',
+          '-af','aresample=48000:async=1:first_pts=0','-c:a','aac','-ac','2','-b:a','192k','-movflags','+faststart',temporary], 300000)
+        await fs.rename(temporary, output)
+        return output
+      } finally { await fs.rm(temporary, {force:true}).catch(() => {}) }
+    }
+    const job = prepare()
+    pending.set(key,job)
+    try { return await job } finally { pending.delete(key) }
+  }
+}
+
 /** Repair old silent proxies into a local cached copy; original and shared proxy are read-only. */
 export function createVideoAudioRepair(ffmpegPath: () => Promise<string>, ffprobePath: () => Promise<string>, cacheDirectory: () => string) {
   const pending = new Map<string, Promise<VideoAudioResult>>()

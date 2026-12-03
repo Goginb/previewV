@@ -13,6 +13,7 @@ import { isMediaFilePath, isVideoFilePath } from '../../src/utils/mediaFileExten
 import { mapConcurrent } from '../../src/utils/mapConcurrent'
 
 interface Tools {
+  getFfmpegPath(): Promise<string>
   getFfprobePath(): Promise<string>
   getVideoFrameInfo(path: string): Promise<VideoFrameInfo | null>
 }
@@ -129,7 +130,7 @@ export function installReviewDelivery(tools:Tools) {
       return [{...g,selection:{task:target.task,counts:target.counts,status:choice.status,repeat:choice.repeat}}]
     })
     plans.delete(owner);running.add(owner)
-    try { return await sdk<DeliveryResult[]>({action:'send',directory:plan.directory,groups}) }
+    try { return await sdk<DeliveryResult[]>({action:'send',directory:plan.directory,groups,ffmpeg:await tools.getFfmpegPath()}) }
     finally { running.delete(owner) }
   })
   app.on('web-contents-created',(_,contents)=>{const id=contents.id;contents.once('destroyed',()=>{plans.delete(id);preparing.delete(id)})})

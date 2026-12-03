@@ -109,7 +109,7 @@ async function prmShots(directory: string) {
   return best
 }
 
-export async function assembleScene(source: string, priorities: string[]): Promise<SceneAssembly> {
+export async function assembleScene(source: string, priorities: string[], hasAudio?: (file: string) => Promise<boolean>): Promise<SceneAssembly> {
   const directory = await sceneFor(source)
   if (!directory) throw new Error('Не удалось определить сцену. Выберите дейлик или ПРМ из студийного проекта.')
   const root = path.join(directory, '_dailies')
@@ -142,6 +142,10 @@ export async function assembleScene(source: string, priorities: string[]): Promi
   for (const [name, files] of loose) consider(name, files)
   await mapConcurrent(folders.filter(entry => entry.isDirectory()), 6, async entry => {
     consider(entry.name, await filesUnder(path.join(root, entry.name)))
+  })
+  if (hasAudio) await mapConcurrent([...shots.values()], 4, async shot => {
+    const file = prm.get(shot.id)?.file.path
+    shot.prmAudio = file && isVideoFilePath(file) && await hasAudio(file).catch(() => false) ? file : null
   })
   if (!shots.size) throw new Error('В папках сцены нет дейликов и ПРМ.')
   return { directory, name: path.basename(directory), shots: [...shots.values()].sort((a, b) => natural.compare(a.name, b.name)) }

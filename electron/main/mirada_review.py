@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,7 +27,7 @@ def vector(stroke, width, height):
                            for i, (x, y) in enumerate(points)) + struct.pack(">ii", 0, 0)
 
 
-def write_lista(path, clips, task_id=None, task_path=None):
+def write_lista(path, clips, task_id=None, task_path=None, first_id=1, review_path=None, author=None):
     project = vista.Vista(temp_dir=str(Path(path).parent))
     try:
         project.create_lista(lista_path=str(path))
@@ -34,7 +35,10 @@ def write_lista(path, clips, task_id=None, task_path=None):
             project.query("INSERT INTO " + table + " DEFAULT VALUES")
         project.query(vista.ListaTools(vista.Vista.VERSION).insert())
         user = project.query("SELECT id FROM cur_user")[0][0]
-        for file_id, clip in enumerate(clips, 1):
+        if author:
+            user = author[0]
+            project.query("INSERT OR REPLACE INTO users(id,firstname) VALUES (?,?)", (user,author[1]))
+        for file_id, clip in enumerate(clips, first_id):
             item = project.add_file(id=file_id)
             item.name = Path(clip["path"]).name
             item.duration, item.fps = clip["frames"], int(clip["fps"])
@@ -60,13 +64,27 @@ def write_lista(path, clips, task_id=None, task_path=None):
                 for n, stroke in enumerate(mark["strokes"],1):
                     project.query("INSERT INTO bitmaps(file_id,comment_id,number_bitmap,type,frame,duration,version_id,pos_x,pos_y,pos_z,width,height,data) VALUES (?,?,?,2,?,?,?,?,?,?,?,?,?)",
                                   (file_id,cid,n,frame,duration,file_id,-w/2,h/2,n,w,h,vector(stroke,w,h)))
-        project.query("INSERT INTO cur_state(file_id,frame) VALUES(1,0)")
+        project.query("INSERT INTO cur_state(file_id,frame) VALUES(?,0)", (first_id,))
         project.query("UPDATE api SET sending_type=0,flags=0")
+        if review_path:
+            project.query("UPDATE comments SET flags=flags|4")
+
     finally:
         project.close_lista()
     with closing(sqlite3.connect(path)) as check:
         if check.execute("PRAGMA foreign_key_check").fetchall():
             raise ValueError("Нарушены ссылки внутри рецензии Mirada")
+        if review_path:
+            # A native tag-4 review carries only per-file annotations, user records and the format table.
+            # Vista.export_lista in the desktop SDK attaches the source on the wrong SQLite connection.
+            with closing(sqlite3.connect(review_path)) as out:
+                check.backup(out)
+                keep = {"format","files","users","comments","bitmaps","answers","comments_watched"}
+                tables = out.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                for (table,) in tables:
+                    if table not in keep and not table.startswith("sqlite_"):
+                        out.execute('DELETE FROM "' + table.replace('"','""') + '"')
+                out.commit()
 
 
 def marker_key(mark, path):
@@ -115,14 +133,81 @@ def history(db, tid):
         keys = set(re.findall(r"\bPV-[a-f0-9]{24}\b",text))
         if not keys:
             continue
-        attached = any(not a[2] and a[6] == 0 and str(a[8]).lower().endswith(".lista")
-                       for a in db.message_attachments(row[1]))
+        attachments = [a for a in db.message_attachments(row[1]) if not a[2]]
+        reviewed = {a[3] for a in attachments if a[6] == dbtypes.ATTACHMENT_TAG_REVIEW and a[5]}
+        attached = any(a[6] == dbtypes.ATTACHMENT_TAG_FILE and
+                       (str(a[8]).lower().endswith(".lista") or
+                        (a[3] in reviewed and str(a[8]).lower().endswith(".mov"))) for a in attachments)
         if attached:
             for key in keys:
                 seen[key] = seen.get(key,0)+1
         elif row[13] == db.current_user_id():
             pending[(frozenset(keys),text)] = row[1]
     return rows, seen, pending
+
+
+def make_review_movie(clip, directory, ffmpeg):
+    source = Path(clip["path"])
+    movie = source if source.suffix.lower() == ".mov" else directory / (source.stem + ".mov")
+    def encode(args):
+        return subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-y", *map(str,args)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
+    if movie != source:
+        inputs = ["-i", source, "-map", "0:V:0", "-map", "0:a:0?"]
+        if not encode([*inputs, "-c", "copy", "-movflags", "+faststart", movie]):
+            if not encode([*inputs, "-c:v", "libx264", "-pix_fmt", "yuv444p", "-fps_mode", "passthrough",
+                           "-c:a", "aac", "-movflags", "+faststart", movie]):
+                raise ValueError("Не удалось подготовить MOV для Mirada · " + source.name)
+    thumb = directory / "preview.jpg"
+    thumbnails = [str(thumb)] if encode(["-i", movie, "-map", "0:V:0", "-frames:v", "1",
+                                         "-vf", "scale=512:512:force_original_aspect_ratio=decrease", thumb]) else []
+    return movie, thumbnails
+
+
+def upload_review(db, message, group_id, path):
+    from pycerebro.cargador import Cargador
+    from pycerebro.cclib import hash64_16
+    rows = db.z_execute(True, 'select "listMessageUploadStores_json"(?::bigint,0)', message)
+    sites = json.loads(rows[0][0]) if rows else {}
+    last_error = None
+    for site in sites.get("stores", []):
+        for host in dict.fromkeys([str(site.get("localaddr") or "").split(":")[0], site.get("dns_name")]):
+            if not host:
+                continue
+            store = Cargador(dict(host=host, http_port=site["webport"], unid=site["unid"], key=site.get("storage_key")))
+            if host == site.get("dns_name") and db.proxy:
+                store.set_proxy(db.proxy)
+            try:
+                digest = hash64_16(store.upload(str(path), sites.get("path") or "review.cache"))
+            except Exception as err:
+                last_error = err
+                continue
+            if digest:
+                db.z_execute(False, 'select "attachNew_01"(?::bigint,?::integer,?,?::integer,?::bigint,?,?,?::integer)',
+                             message, group_id, digest, dbtypes.ATTACHMENT_TAG_REVIEW, path.stat().st_size, "", "", 0)
+                return
+    raise ValueError("Хранилище Cerebro не подтвердило загрузку рецензии.") from last_error
+
+
+def attach_movie_review(db, message, movie, thumbs, clip, tid, url, directory):
+    def parts():
+        return [a for a in db.message_attachments(message) if not a[2]]
+    primary = next((a for a in parts() if a[6] == dbtypes.ATTACHMENT_TAG_FILE and a[8] == movie.name), None)
+    if not primary:
+        gid = db.add_attachment(message, None, str(movie), thumbs, "Mirada", False)
+        primary = next((a for a in parts() if a[3] == gid and a[6] == dbtypes.ATTACHMENT_TAG_FILE), None)
+    if not primary or not primary[5]:
+        raise ValueError("Не удалось подтвердить вложение MOV. Повторите отправку.")
+    # Mirada uses the source artist attachment ID for file_id and version_id when reviewing an existing upload.
+    source = next((a for a in db.task_attachments(tid) if not a[2] and a[1] != message and
+                   a[6] == dbtypes.ATTACHMENT_TAG_FILE and a[5] == primary[5] and a[8] == movie.name), primary)
+    review = directory / "review"
+    write_lista(directory / "session.lista", [dict(clip,path=str(movie))], tid, url,
+                first_id=source[10], review_path=review, author=db.current_user())
+    upload_review(db, message, primary[3], review)
+    if not any(a[3] == primary[3] and a[6] == dbtypes.ATTACHMENT_TAG_REVIEW and a[5] for a in parts()):
+        raise ValueError("Не удалось подтвердить рецензию Mirada. Повторите отправку.")
 
 
 def deliver(db, request, group):
@@ -198,14 +283,22 @@ def deliver(db, request, group):
             clips.append(dict(clip, marks=marks))
     if clips:
         with tempfile.TemporaryDirectory(prefix="previewv-shot-") as tmp:
-            file = Path(tmp) / (re.sub(r'[<>:"/\\|?*]',"_",group["name"])+" — PreviewV.lista")
-            write_lista(file,clips,tid,url)
+            if len(clips) != 1:
+                raise ValueError("Каждой версии шота нужна отдельная рецензия.")
+            movie, thumbs = make_review_movie(clips[0], Path(tmp), request["ffmpeg"])
             body = "<p>PreviewV</p>"+"".join(lines)
             msg = pending.get((frozenset(included),body))
             if not msg:
-                msg = db.add_note(tid,rows[-1][1] if rows else None,body)
-            if not msg or not db.add_attachment(msg,None,str(file),[],"Mirada",False):
-                raise ValueError("Не удалось подтвердить вложение Mirada. Повторите отправку.")
+                # Reply to the artist's upload when the annotated source is present in this subtask.
+                generated = {r[1] for r in rows if "PV-" in (r[7] or "")}
+                source_name = Path(clips[0]["path"]).name.casefold()
+                parent = next((a[1] for a in reversed(db.task_attachments(tid)) if not a[2] and a[1]
+                               and a[1] not in generated and a[6] in (dbtypes.ATTACHMENT_TAG_FILE, dbtypes.ATTACHMENT_TAG_LINK)
+                               and Path(str(a[8]).replace(chr(92), "/")).name.casefold() == source_name), None)
+                msg = db.add_note(tid, parent or (rows[-1][1] if rows else None), body)
+            if not msg:
+                raise ValueError("Cerebro не подтвердил создание сообщения.")
+            attach_movie_review(db, msg, movie, thumbs, clips[0], tid, url, Path(tmp))
     if status is not None and status != current:
         try:
             db.task_set_status(tid,status)
