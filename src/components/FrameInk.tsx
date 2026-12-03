@@ -61,7 +61,11 @@ export function FrameInk({ width, height, strokes, color, onPause, onAdd, onEras
       if (g.button===0 && g.points.length) onAdd({color,points:g.points})
       if (g.button===2 && g.erased.size) onErase(g.erased)
       redraw(v=>v+1)
-    }} onLostPointerCapture={()=>{gesture.current=null;redraw(v=>v+1)}}>
+    }} onLostPointerCapture={e=>{
+      // Capture can transfer from the nested SVG to the interactive outer SVG.
+      if (e.target !== e.currentTarget || e.currentTarget.hasPointerCapture(e.pointerId)) return
+      if (gesture.current?.id === e.pointerId) {gesture.current=null;redraw(v=>v+1)}
+    }}>
     <svg width={width} height={height} overflow="hidden">{visible.map((s,i)=>s.points.length===1
       ? <circle key={i} cx={s.points[0][0]*width} cy={s.points[0][1]*height} r={inkWidth(width,height)/2} fill={s.color}/>
       : <polyline key={i} points={s.points.map(([x,y])=>(x*width)+','+(y*height)).join(' ')} fill="none" stroke={s.color}

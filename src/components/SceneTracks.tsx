@@ -6,7 +6,7 @@ import { mapConcurrent } from '../utils/mapConcurrent'
 
 interface Props {
   shots: SceneShot[]; marks: FrameDrawing[]; active?: SceneShot; frame: number
-  selected?: FrameDrawing; visible: boolean; toggle():void
+  reveal?: {shot:string;frame:number}; selected?: FrameDrawing; visible: boolean; toggle():void
   addFiles(paths: string[], before?: string): void; pickDisk(): void; pickBoard(): void; picking: boolean; busy: boolean
   initialView?: MontageView; onView(zoom:number,scroll:number):void
   videoFirst: boolean; flipTracks(): void
@@ -16,7 +16,7 @@ interface Props {
 function stamp(seconds:number) {
   return Math.floor(seconds/60)+':'+String(Math.floor(seconds)%60).padStart(2,'0')
 }
-export function SceneTracks({shots,marks,active,frame,selected,visible,toggle,jump,move,change,send,addFiles,pickDisk,pickBoard,picking,busy,videoFirst,flipTracks,initialView,onView}:Props) {
+export function SceneTracks({shots,marks,active,frame,selected,reveal,visible,toggle,jump,move,change,send,addFiles,pickDisk,pickBoard,picking,busy,videoFirst,flipTracks,initialView,onView}:Props) {
   const [media,setMedia]=useState<Record<string,{count:number;duration:number}>>({})
   const [zoom,setZoom]=useState(initialView?.zoom ?? 65)
   const viewport = useRef<HTMLDivElement>(null)
@@ -122,8 +122,20 @@ export function SceneTracks({shots,marks,active,frame,selected,visible,toggle,ju
   },[paths])
   useEffect(()=>{setMenu(undefined)},[paths])
   let elapsed=0
-  const selectedShot=shots.find(s=>s.id===selected?.shot)
-  const maxFrame=selectedShot && media[selectedShot.path]?.count
+  const revealed = useRef<typeof reveal>()
+  useLayoutEffect(() => {
+    const el = viewport.current
+    if (!el || !reveal || reveal === revealed.current) return
+    const shot = shots.find(s => s.id === reveal.shot)
+    const col = el.querySelector<HTMLElement>('[data-column="'+CSS.escape(reveal.shot)+'"]')
+    if (!shot || !col) return
+    const count = media[shot.path]?.count
+    const bounds = el.getBoundingClientRect(), clip = col.getBoundingClientRect()
+    const x = clip.left + clip.width * (Math.min(count ?? 1,reveal.frame)-1) / (count ?? 1)
+    const left = bounds.left + (el.querySelector('.cut-labels')?.clientWidth ?? 0) + 8
+    if (x < left || x > bounds.right-8) el.scrollLeft += x - (left+bounds.right)/2
+    if (count) revealed.current = reveal
+  }, [reveal,shots,media])
   return <section className={'cut-timeline'+(videoFirst?' video-first':'')} aria-label="Монтажные дорожки">
     <div className="cut-tools"><h3>Монтаж</h3>
       <label className="review-drawing-track"><input type="checkbox" checked={visible} onChange={toggle}/> Рисунки</label>
@@ -184,17 +196,6 @@ export function SceneTracks({shots,marks,active,frame,selected,visible,toggle,ju
     {menu && <div className="cut-context" role="menu" aria-label={menu.name}><b>{menu.name}</b>
       <button role="menuitem" disabled={menu.kind==='file' || !marks.some(m=>m.shot===menu.id)} onClick={()=>{send(menu);setMenu(undefined)}}>Отправить комментарии в шот…</button>
       <button aria-label="Закрыть меню шота" onClick={()=>setMenu(undefined)}>×</button></div>}
-    {selected && selectedShot && <div className="cut-inspector"><b>{selectedShot.name} · кадр {selected.frame}</b>
-      <label>До кадра <input aria-label="Конец диапазона" type="number" key={selected.shot+'/'+selected.frame+'/'+(selected.endFrame ?? selected.frame)}
-        min={selected.frame} max={maxFrame || undefined} defaultValue={selected.endFrame ?? selected.frame} onBlur={e=>{
-          const value=Math.min(maxFrame || Infinity,Math.max(selected.frame,Math.round(+e.target.value)))
-          if (Number.isSafeInteger(value)) {
-            e.target.value=String(value)
-            if (value !== (selected.endFrame ?? selected.frame)) change(selected,{...selected,endFrame:value})
-          }
-        }} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/></label>
-      <button title="Удалить пометку" aria-label="Удалить пометку" onClick={()=>change(selected,null)}>×</button>
-      <textarea rows={2} aria-label="Комментарий к пометке" placeholder="Комментарий к пометке…" value={selected.comment ?? ''}
-        onChange={e=>change(selected,{...selected,comment:e.target.value})}/></div>}
+
   </section>
 }

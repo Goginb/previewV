@@ -58,3 +58,18 @@ export function orderedShots(shots: SceneShot[], edit?: SceneEdit): SceneShot[] 
   }
   return [...result, ...remaining.values()]
 }
+/** Prefer the studio scene directory, then a shot prefix, then the media folder. */
+export function importedSceneName(path: string): string {
+  const parts = path.split(/[/\\]/).filter(Boolean)
+  const media = parts.findIndex(p => /^_(?:dailies|prm)$/i.test(p))
+  if (media > 0) return parts[media-1]
+  const stem = (parts.at(-1) || '').replace(/\.[^.]+$/, '')
+  return stem.match(/^(.+?)[_-]\d{3,}[a-z]?(?:[_ .-]|$)/i)?.[1] || parts.at(-2) || stem || 'Монтаж'
+}
+
+export function distinctMontageName(name: string, edits: SceneEdit[], ownKey: string): string {
+  const names = new Set(edits.filter(e => e.scene !== ownKey).map(e => e.assembly?.name.toLowerCase()))
+  let result = name
+  for (let n = 2; names.has(result.toLowerCase()); n++) result = name + ' (' + n + ')'
+  return result
+}

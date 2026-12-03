@@ -1188,16 +1188,7 @@ export const Canvas: React.FC = () => {
         e.preventDefault()
         const projectAPI = (window as any).electronAPI?.projectAPI
         if (!projectAPI) return
-        const state = useCanvasStore.getState()
-        flushImageAnnotations()
-        const projectData = state.getProjectDataForSave()
-        projectAPI
-          .saveProject({ projectData, path: state.currentProjectPath })
-          .then((res: any) => {
-            if (!res) return
-            state.syncSavedProjectState(res.project, res.path)
-          })
-          .catch((err: any) => alert(err?.message ?? String(err)))
+        window.dispatchEvent(new CustomEvent('project-menu-action',{detail:{action:'save'}}))
         return
       }
 
@@ -2516,10 +2507,10 @@ export const Canvas: React.FC = () => {
                 className="rounded px-2 py-1.5 text-left text-xs text-teal-200 hover:bg-themeBg-hover" data-open-montage={edit.scene}
                 onClick={() => {setCtxMenu(null); window.dispatchEvent(new CustomEvent('previewv-review', {detail:{mode:'saved', anchor:edit.scene}}))}}>
                 Открыть монтаж · {edit.assembly!.name}</button>)}
-              {!useCanvasStore.getState().sceneEdits.some(e => e.scene === 'project-montage') && <button data-new-montage
+              <button data-new-montage
                 className="rounded px-2 py-1.5 text-left text-xs text-teal-200 hover:bg-themeBg-hover"
                 onClick={() => {setCtxMenu(null); window.dispatchEvent(new CustomEvent('previewv-review', {detail:{mode:'new'}}))}}>
-                Создать монтаж</button>}
+                Создать монтаж</button>
             </section>}
             <CanvasCommonMenuSection
               alwaysOnTop={alwaysOnTop}

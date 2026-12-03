@@ -116,6 +116,8 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
   const [duration, setDuration] = useState(0)
   const [paused, setPaused] = useState(true)
   const [activeSrcUrl, setActiveSrcUrl] = useState(tile.srcUrl)
+  const [presentedSource,setPresentedSource] = useState('')
+  const switchingPoster = mediaActive && presentedSource !== activeSrcUrl && previewFrame?.source !== activeSrcUrl ? previewFrame?.url : undefined
   const poster = previewFrame?.source === activeSrcUrl ? previewFrame.url : undefined
   const activeSrcUrlRef = useRef(tile.srcUrl)
   const frameInfo = useVideoFrameInfo(activeSrcUrl, mediaActive)
@@ -448,11 +450,25 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
       if (resume && !videoUserPausedIds.has(tile.id) &&
           (!getVideoPlaybackSuspended() || isManualPlaybackAllowedInSuspended(tile.id))) void video.play().catch(() => {})
     }
+    let paint = 0
+    const showFrame = () => {
+      if (video.seeking || video.readyState < 2) return
+      cancelAnimationFrame(paint)
+      paint = requestAnimationFrame(() => { paint = requestAnimationFrame(() => setPresentedSource(activeSrcUrl)) })
+    }
+    const loadError = () => setPresentedSource(activeSrcUrl)
+    video.addEventListener('loadeddata', showFrame)
+    video.addEventListener('seeked', showFrame)
+    video.addEventListener('error', loadError)
     video.addEventListener('loadeddata', restoreAudioAndPlayback)
     video.addEventListener('loadedmetadata', restoreTime, { once: true })
     video.src = activeSrcUrl
     video.load()
     return () => {
+      cancelAnimationFrame(paint)
+      video.removeEventListener('loadeddata', showFrame)
+      video.removeEventListener('seeked', showFrame)
+      video.removeEventListener('error', loadError)
       video.removeEventListener('loadedmetadata', restoreTime)
       video.removeEventListener('loadeddata', restoreAudioAndPlayback)
       restorePlayingRef.current = !video.paused
@@ -990,6 +1006,9 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
             playsInline
             preload={mediaActive ? 'auto' : 'none'}
           />
+          {switchingPoster && !showNavigationPreview && <img aria-hidden draggable={false} src={switchingPoster}
+            className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+            style={{transform:`scale(${tile.flipX?-1:1}, ${tile.flipY?-1:1})`, filter: brightness === 1 && gamma === 1 ? undefined : 'url(#previewv-video-color)'}}/>}
           {!mediaActive && !poster && !showNavigationPreview && (
             <div className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs" style={{ background: previewBackground, color: hexToRgba(uiColorSoft, 0.92) }}>
               {tile.fileName}

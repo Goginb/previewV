@@ -12,6 +12,6 @@ export function frameStepDirectionForKey(event: Pick<KeyboardEvent, 'code' | 'ct
 }
 
 export const VIDEO_FRAME_STEP_HOTKEYS = [
-  { keys: ', / Б / <', action: 'Предыдущий кадр выбранного видео' },
-  { keys: '. / Ю / >', action: 'Следующий кадр выбранного видео' },
+  { keys: ', / Б / <', action: 'Предыдущий кадр видео или монтажа' },
+  { keys: '. / Ю / >', action: 'Следующий кадр видео или монтажа' },
 ] as const

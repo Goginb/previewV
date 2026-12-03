@@ -14,6 +14,7 @@ import { ProjectLoadingOverlay } from './components/ProjectLoadingOverlay'
 import { useCanvasStore } from './store/canvasStore'
 import { useUiStore } from './store/uiStore'
 import { useVideoColorStore } from './store/videoColorStore'
+import { saveActiveProject } from './utils/saveActiveProject'
 import { flushImageAnnotations } from './utils/flushImageAnnotations'
 import { hydrateProjectVideoSources } from './utils/hydrateProjectVideoSources'
 import { createEmptyProject } from './utils/emptyProject'
@@ -403,14 +404,7 @@ const App: React.FC = () => {
           return
         }
         if (detail.action === 'save') {
-          flushImageAnnotations()
-          const projectData = getProjectDataForSave()
-          const res = await projectAPI.saveProject({
-            projectData,
-            path: useCanvasStore.getState().currentProjectPath,
-          })
-          if (!res) return
-          syncSavedProjectState(res.project, res.path)
+          await saveActiveProject(true)
           return
         }
         if (detail.action === 'save-as') {

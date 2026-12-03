@@ -1470,7 +1470,11 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 async function writeProjectToDisk(projectPath: string, project: ProjectFile) {
-  await fs.writeFile(projectPath, JSON.stringify(project, null, 2), 'utf8')
+  const pending = projectPath + '.' + randomUUID() + '.tmp'
+  try {
+    await fs.writeFile(pending, JSON.stringify(project, null, 2), {flag:'wx',encoding:'utf8'})
+    await fs.rename(pending, projectPath)
+  } finally { await fs.rm(pending,{force:true}).catch(()=>{}) }
 }
 
 async function persistProjectVideoSnapshot(projectPath: string, items: CanvasItem[]): Promise<void> {
@@ -2273,43 +2277,53 @@ app.whenReady().then(() => {
   }> {
     const assetPathByImageId = new Map<string, string>()
     const previewAssetPathByImageId = new Map<string, string>()
-    const assetWrites: Array<{ relativePath: string; buffer: Buffer }> = []
+    const imagesDir = join(projectAssetDir(finalProjectPath),'images')
+    async function saveAsset(item: ImageItem, kind: 'asset'|'preview') {
+      const name = buildProjectAssetRelativePath({...item,id:sanitizeAssetSegment(item.id)},kind)
+      const disk = mediaUrlToLocalPath(item.srcUrl)
+      if (disk && normalizePathKey(dirname(disk)) === normalizePathKey(imagesDir)) {
+        await fs.access(disk)
+        return 'images/'+basename(disk)
+      }
+      const buffer = await materializeImageBuffer(item)
+      const hash = createHash('sha256').update(buffer).digest('hex')
+      const relative = name.replace(/\.png$/, '-'+hash+'.png')
+      const path = resolveProjectAssetPath(finalProjectPath,relative)
+      try { await fs.access(path); return relative } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+      }
+      await fs.mkdir(imagesDir,{recursive:true})
+      const temp = path+'.'+randomUUID()+'.tmp'
+      try { await fs.writeFile(temp,buffer); await fs.rename(temp,path) }
+      finally { await fs.rm(temp,{force:true}).catch(()=>{}) }
+      return relative
+    }
 
     for (const item of items) {
       if (item.type !== 'image') continue
 
       if (item.storage === 'linked' && item.sourceFilePath) {
         if (!linkedImageNeedsPreviewAsset(item)) continue
-        const relativePath = buildProjectAssetRelativePath(item, 'preview')
-        previewAssetPathByImageId.set(item.id, relativePath)
-        assetWrites.push({
-          relativePath,
-          buffer: await materializeImageBuffer(item),
-        })
+        previewAssetPathByImageId.set(item.id, await saveAsset(item,'preview'))
         continue
       }
 
-      const relativePath = buildProjectAssetRelativePath(item, 'asset')
-      assetPathByImageId.set(item.id, relativePath)
-      assetWrites.push({
-        relativePath,
-        buffer: await materializeImageBuffer(item),
-      })
-    }
-
-    const assetsRoot = projectAssetDir(finalProjectPath)
-    await fs.rm(assetsRoot, { recursive: true, force: true })
-
-    for (const asset of assetWrites) {
-      const outPath = resolveProjectAssetPath(finalProjectPath, asset.relativePath)
-      await fs.mkdir(dirname(outPath), { recursive: true })
-      await fs.writeFile(outPath, asset.buffer)
+      assetPathByImageId.set(item.id, await saveAsset(item,'asset'))
     }
 
     return { assetPathByImageId, previewAssetPathByImageId }
   }
 
-  async function saveToPath(
+  const projectWrites = new Map<string,Promise<unknown>>()
+  function saveToPath(projectPath:string, projectData:unknown, sourceProjectPath?:string|null) {
+    const key = normalizePathKey(extname(projectPath).toLowerCase()===PROJECT_EXT ? projectPath : projectPath+PROJECT_EXT)
+    const previous = projectWrites.get(key) ?? Promise.resolve()
+    const write = previous.catch(()=>{}).then(()=>writeProject(projectPath,projectData,sourceProjectPath))
+    projectWrites.set(key,write)
+    return write.finally(()=>{if(projectWrites.get(key)===write)projectWrites.delete(key)})
+  }
+
+  async function writeProject(
     projectPath: string,
     projectData: any,
     sourceProjectPath?: string | null,
@@ -2326,6 +2340,8 @@ app.whenReady().then(() => {
         ? projectPath
         : `${projectPath}${PROJECT_EXT}`
 
+    const imagesDir = join(projectAssetDir(finalPath),'images')
+    const oldImages = await fs.readdir(imagesDir).catch(():string[]=>[])
     const { assetPathByImageId, previewAssetPathByImageId } = await writeProjectAssets(
       finalPath,
       items,
@@ -2355,6 +2371,14 @@ app.whenReady().then(() => {
 
     await cloneProjectVideoSnapshotIfNeeded(sourceProjectPath, finalPath)
     await writeProjectToDisk(finalPath, project)
+    // Reclaim obsolete generated images only after committing the new document.
+    const used = new Set([...assetPathByImageId.values(),...previewAssetPathByImageId.values()].map(p=>normalizePathKey(resolveProjectAssetPath(finalPath,p))))
+    for (const item of items) if ((item.type==='video' || item.type==='image') && item.sourceFilePath) used.add(normalizePathKey(item.sourceFilePath))
+    for (const edit of project.sceneEdits ?? []) for (const shot of edit.assembly?.shots ?? []) used.add(normalizePathKey(shot.path))
+    for (const file of oldImages) {
+      const path = join(imagesDir,file)
+      if (/(?:-image|-preview)(?:-[a-f0-9]{64})?\.png$/i.test(file) && !used.has(normalizePathKey(path))) await fs.unlink(path).catch(()=>{})
+    }
     // Snapshot generation is an optimization only; do not block Save/Exit UX.
     void persistProjectVideoSnapshot(finalPath, items).catch(async (error) => {
       await appendVideoDebugLog(

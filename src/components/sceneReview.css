@@ -129,6 +129,28 @@
 .cut-timeline {display:grid;grid-template-columns:minmax(0,1fr) auto}
 .cut-tools {grid-column:1/-1}
 .cut-scroll {grid-column:1;grid-row:2;min-width:0}
-.cut-inspector {grid-column:2;grid-row:2;width:min(295px,32vw);max-height:102px;margin:0;overflow:auto;align-content:flex-start;gap:4px 8px}
 .cut-inspector textarea {min-height:30px;resize:none}
 .cut-context {position:absolute;bottom:var(--lane3);left:65px;z-index:4;box-shadow:0 4px 16px #0008}
+.montage-view {
+  flex:1 1 240px; min-height:200px; min-width:0; display:grid; position:relative;
+  grid-template-columns:minmax(0,1fr) clamp(190px,17vw,370px); gap:8px;
+}
+.montage-player {grid-area:1/1; min-width:0; min-height:0; display:flex; flex-direction:column}
+.montage-player.staging {visibility:hidden;pointer-events:none}
+.scene-review[data-scene-review=scene] .montage-player .review-viewport {flex:1;min-height:0}
+.montage-comments {grid-area:1/2;display:flex;flex-direction:column;min-height:0;overflow:hidden;
+  background:var(--menu-bg,#17191d);border-left:1px solid var(--menu-border,#414744);padding-left:10px}
+.montage-comments h3 {display:flex;align-items:center;justify-content:space-between;margin:0;padding:8px 4px}
+.montage-comments h3 span,.montage-comment-list small,.montage-comment-list p {color:var(--theme-text-400,#9ca3af)}
+.montage-comment-list {min-height:0;flex:1;overflow:auto;scrollbar-width:thin}
+.montage-comment-list p {margin:6px 4px;font-size:12px}
+.scene-review .montage-comment-list button {display:block;text-align:left;width:100%;padding:8px;border:0;border-bottom:1px solid var(--menu-border);border-radius:0}
+.montage-comment-list small,.montage-comment-list span {display:block;overflow-wrap:anywhere}
+.montage-comment-list span {margin-top:3px;white-space:pre-wrap}
+.scene-review .montage-comment-list button[aria-pressed=true] {background:#28867430;box-shadow:inset 2px 0 #50bb9d}
+.montage-comments .cut-inspector {background:transparent;border-top:1px solid var(--menu-border);padding:8px 0 0;gap:6px;margin:0}
+.montage-comments .cut-inspector label {flex:1}
+.montage-comments .cut-inspector input {width:65px}
+.montage-comments textarea {min-height:42px;max-height:90px}
+.montage-saving {position:absolute;inset:0;z-index:10;cursor:progress}
+@media(max-width:680px) { .montage-view {grid-template-columns:minmax(0,1fr) minmax(136px,29%)} }

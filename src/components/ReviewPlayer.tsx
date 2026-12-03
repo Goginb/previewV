@@ -4,6 +4,8 @@ import { useVideoFrameInfo } from '../hooks/useVideoFrameInfo'
 import { localPathToMediaUrl } from '../utils/projectSerializer'
 import { frameAtTime, timeForFrame } from '../utils/videoFrames'
 import type { FrameDrawing, InkStroke } from '../utils/sceneDrawings'
+import { frameStepDirectionForKey } from '../utils/videoFrameStep'
+import { isTypingTarget } from '../utils/keyboard'
 import { useCanvasStore } from '../store/canvasStore'
 import { isVideoFilePath } from '../utils/mediaFileExtensions'
 
@@ -47,10 +49,12 @@ interface PlayerProps {
   playing: boolean
   onPlaying: (value: boolean) => void
   onEnd: () => void
-  ink?: { visible: boolean; marks: FrameDrawing[]; jump?: { frame: number }; change: (frame: number, strokes: InkStroke[]) => void; erase: (removed: Set<InkStroke>) => void; position: (frame: number) => void; show: () => void }
+  staging?: {frame:number; ready():void; fail(message:string):void}
+  navigation?: { previous?: () => void; next?: () => void; previousShot?: () => void; nextShot?: () => void }
+  ink?: { visible: boolean; marks: FrameDrawing[]; jump?: { frame: number; last?: boolean }; change: (frame: number, strokes: InkStroke[]) => void; erase: (removed: Set<InkStroke>) => void; position: (frame: number) => void; show: () => void }
 }
 
-export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerProps) {
+export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, navigation }: PlayerProps) {
   const primary = useReviewUrl(a)
   const secondary = useReviewUrl(b)
   const left = useRef<HTMLVideoElement | null>(null)
@@ -66,7 +70,7 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerPro
   const strokes = marks.flatMap(mark => mark.strokes)
   const destination = marks.find(m => m.frame === frame) ?? marks.find(m => m.frame === ink?.jump?.frame)
   const addStroke = (stroke:InkStroke) => ink?.change(destination?.frame ?? frame,[...(destination?.strokes ?? []),stroke])
-  useEffect(() => { if (frame) ink?.position(frame) }, [frame, ink?.position])
+  useEffect(() => { if (frame && !staging) ink?.position(frame) }, [frame, ink?.position, !!staging])
   const [wipe, setWipe] = useState(50)
   const [error, setError] = useState('')
   const duration = Math.min(...[left.current?.duration, right.current?.duration].filter((v): v is number => !!v && Number.isFinite(v)))
@@ -78,7 +82,7 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerPro
   const failed = error || primary.error || secondary.error
   useEffect(() => {
     const onSpace = (event: KeyboardEvent) => {
-      if (document.querySelector('.send-review[open]') || event.code !== 'Space' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+      if (staging || document.querySelector('.send-review[open]') || event.code !== 'Space' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
         (event.target as HTMLElement | null)?.closest('select,textarea,input:not([type=range]),[contenteditable=true]')) return
       event.preventDefault()
       event.stopImmediatePropagation()
@@ -86,16 +90,61 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerPro
     }
     window.addEventListener('keydown', onSpace, true)
     return () => window.removeEventListener('keydown', onSpace, true)
-  }, [playing, onPlaying, loaded, failed])
+  }, [playing, onPlaying, loaded, failed, !!staging])
   const seek = (target: number) => {
     for (const video of [left.current, right.current]) if (video?.readyState) video.currentTime = target
     position.current = target
     setTime(target)
   }
   useEffect(() => {
-    if (!loaded || !ink?.jump || !frame || (a.type === 'video' && !info)) return
-    if (!info || ink.jump.frame <= info.frameCount) seek(info ? timeForFrame(ink.jump.frame, info) : 0)
+    if (staging || !loaded || !ink?.jump || !frame || (a.type === 'video' && !info)) return
+    seek(info ? timeForFrame(ink.jump.last ? info.frameCount : ink.jump.frame, info) : 0)
   }, [loaded, ink?.jump, info, a.type])
+  const stageCallbacks = useRef(staging)
+  stageCallbacks.current = staging
+  useEffect(() => {
+    if (!staging) return
+    if (failed) { stageCallbacks.current?.fail(failed); return }
+    // A failed metadata probe must not leave a hidden replacement waiting indefinitely.
+    const timer = window.setTimeout(() => stageCallbacks.current?.fail('Не удалось подготовить соседнюю версию.'), 30000)
+    return () => window.clearTimeout(timer)
+  }, [!!staging, failed])
+  useEffect(() => {
+    if (!staging || !loaded || failed || (a.type === 'video' && !info)) return
+    const video = left.current
+    let paint = 0
+    const presented = () => {
+      cancelAnimationFrame(paint)
+      paint = requestAnimationFrame(() => { paint = requestAnimationFrame(() => stageCallbacks.current?.ready()) })
+    }
+    if (video && info) {
+      const target = timeForFrame(staging.frame,info)
+      video.addEventListener('seeked', presented)
+      seek(target)
+      if (!video.seeking && video.readyState >= 2) presented()
+    } else presented()
+    return () => {cancelAnimationFrame(paint); video?.removeEventListener('seeked',presented)}
+  }, [!!staging, staging?.frame, loaded, failed, info, a.type])
+  const back = loaded && !failed && (a.type === 'image' || info) && (frame > 1 || !!navigation?.previousShot)
+  const forward = loaded && !failed && (a.type === 'image' || info) && (frame < (info?.frameCount ?? 1) || !!navigation?.nextShot)
+  function stepFrame(direction: -1 | 1) {
+    if (!(direction < 0 ? back : forward)) return
+    onPlaying(false)
+    const current = info ? frameAtTime(position.current,info) : 1
+    if (info && current+direction >= 1 && current+direction <= info.frameCount) seek(timeForFrame(current+direction,info))
+    else if (direction < 0) navigation?.previousShot?.()
+    else navigation?.nextShot?.()
+  }
+  useEffect(() => {
+    if (!ink || staging) return
+    const onFrame = (e: KeyboardEvent) => {
+      const direction = frameStepDirectionForKey(e)
+      if (!direction || isTypingTarget(e) || document.querySelector('.send-review[open]') || e.defaultPrevented) return
+      e.preventDefault(); e.stopImmediatePropagation(); stepFrame(direction)
+    }
+    window.addEventListener('keydown', onFrame, true)
+    return () => window.removeEventListener('keydown', onFrame, true)
+  })
   useEffect(() => {
     if (!playing || !loaded || failed) return
     const videos = [left.current, right.current].filter((v): v is HTMLVideoElement => !!v)
@@ -155,9 +204,11 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerPro
       </label>
       <button title="Убрать последний штрих" aria-label="Убрать последний штрих" disabled={!strokes.length || playing}
         onClick={()=>ink.erase(new Set(strokes.slice(-1)))}>↶</button>
-      <button aria-label="Предыдущий кадр" disabled={playing || !info || frame <= 1} onClick={() => info && seek(timeForFrame(frame - 1, info))}>‹</button>
+      <button aria-label="Предыдущая пометка" title="Предыдущая пометка" disabled={!navigation?.previous} onClick={navigation?.previous}>❮❮</button>
+      <button aria-label="Предыдущий кадр" title="Предыдущий кадр · < / Б" disabled={!back} onClick={() => stepFrame(-1)}>‹</button>
       <span data-ink-frame>Кадр {frame || '…'}</span>
-      <button aria-label="Следующий кадр" disabled={playing || !info || frame >= info.frameCount} onClick={() => info && seek(timeForFrame(frame + 1, info))}>›</button>
+      <button aria-label="Следующий кадр" title="Следующий кадр · > / Ю" disabled={!forward} onClick={() => stepFrame(1)}>›</button>
+      <button aria-label="Следующая пометка" title="Следующая пометка" disabled={!navigation?.next} onClick={navigation?.next}>❯❯</button>
     </div>}
     <div className="review-transport">
       <button type="button" disabled={!loaded || !!failed} aria-label={playing ? 'Пауза' : 'Воспроизвести'} onClick={() => onPlaying(!playing)}>{playing ? '❚❚' : '▶'}</button>

@@ -38,10 +38,11 @@ app.on('browser-window-created', (_,w) => {
   w.webContents.setBackgroundThrottling(false); w.webContents.debugger.attach('1.3')
 })
 const nativeExport = process.argv.includes('--native-export')
+let importPath
 const nativeOpen = dialog.showOpenDialog.bind(dialog)
 const extra = clip('extra/reference.mp4','orange')
 dialog.showOpenDialog = (...args) => args.at(-1)?.title === 'Добавить в монтаж' ?
-  Promise.resolve({canceled:false,filePaths:[extra]}) : nativeOpen(...args)
+  Promise.resolve({canceled:false,filePaths:[importPath || extra]}) : nativeOpen(...args)
 let outputFile
 if (nativeExport) dialog.showSaveDialog = async () => ({canceled:false, filePath:outputFile})
 const packaged = process.argv.includes('--packaged')
@@ -88,6 +89,85 @@ async function dragPointer(from, to) {
   await debug('Input.dispatchMouseEvent',{type:'mouseReleased',...to,button:'left',clickCount:1})
 }
 const coords = (selector, fraction=.5) => evaluate('(()=>{const r=document.querySelector('+JSON.stringify(selector)+').getBoundingClientRect();return {x:r.left+r.width*'+fraction+',y:r.top+r.height/2}})()')
+async function checkComments() {
+  const click = selector => evaluate('document.querySelector('+JSON.stringify(selector)+').click()')
+  const waitFrame = n => until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent === 'Кадр "+n+"'"),'frame '+n)
+  await click('[data-comment-shot=sh_10]')
+  await waitFrame(2)
+  assert.ok(await evaluate("document.querySelector('.montage-comments').getBoundingClientRect().left>=document.querySelector('.review-viewport').getBoundingClientRect().right-1"),'comments beside viewer')
+  await point('.cut-inspector textarea')
+  await debug('Input.insertText',{text:'Проверить край Б, Ю.'})
+  assert.match(await evaluate("document.querySelector('[data-comment-shot=sh_10]').textContent"),/Проверить край Б, Ю\./)
+  await click('[data-comment-shot=sh_10]')
+  await evaluate("document.querySelector('[data-comment-shot=sh_10]').focus()")
+  await key('Period',190,8); await waitFrame(3)
+  await key('Comma',188); await waitFrame(2)
+  await click('[data-shot=sh_12]')
+  await until(()=>evaluate("document.querySelector('.review-current strong')?.textContent==='SH_12' && document.querySelector('.review-viewport video')?.currentSrc.includes('SH_12') && !!document.querySelector('[data-frame-ink]') && !document.querySelector('.review-viewport video').seeking"),'next shot ready')
+  const p = await evaluate("(()=>{const s=document.querySelector('[data-frame-ink]'),v=s.viewBox.baseVal,p=new DOMPoint(v.width*.45,v.height*.45).matrixTransform(s.getScreenCTM());return {x:p.x,y:p.y}})()")
+  assert.ok(await evaluate('!!document.elementFromPoint('+p.x+','+p.y+')?.closest("[data-frame-ink]")'), 'drawable frame hit '+JSON.stringify(p)+' '+await evaluate('document.elementFromPoint('+p.x+','+p.y+')?.outerHTML?.slice(0,140)'))
+  await debug('Input.dispatchMouseEvent',{type:'mousePressed',...p,button:'left',buttons:1,clickCount:1})
+  await until(()=>evaluate("!!document.querySelector('[data-frame-ink] circle')"),'brush starts on the requested shot')
+  await debug('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x+12,y:p.y,button:'left',buttons:1})
+  await debug('Input.dispatchMouseEvent',{type:'mouseReleased',x:p.x+12,y:p.y,button:'left',clickCount:1})
+  await until(()=>evaluate("!!document.querySelector('[data-comment-shot=sh_12]')"),'uncommented drawing listed')
+  await click('[aria-label="Предыдущая пометка"]'); await waitFrame(2)
+  assert.equal(await evaluate("document.querySelector('[data-shot=sh_10]').getAttribute('aria-pressed')"),'true')
+  await click('[aria-label="Следующая пометка"]'); await waitFrame(1)
+  assert.equal(await evaluate("document.querySelector('[data-shot=sh_12]').getAttribute('aria-pressed')"),'true')
+  await key('Comma',188,8); await waitFrame(30)
+  await key('Period',190); await waitFrame(1)
+  await click('[data-comment-shot=sh_12]')
+  await click('[aria-label="Удалить пометку"]')
+  await click('[data-comment-shot=sh_10]')
+  await waitFrame(2)
+  await evaluate(`window.versionPaints=[];window.monitorVersion=true;
+    function checkPaint() {
+      const old=document.querySelector('.montage-player:not(.staging)'), vid=old.querySelector('video');
+      window.versionPaints.push({ready:vid?.readyState,overlay:!!old.querySelector('.review-overlay-status'),staged:!!document.querySelector('.montage-player.staging')});
+      if(window.monitorVersion)requestAnimationFrame(checkPaint)
+    } requestAnimationFrame(checkPaint)`)
+  await key('ArrowDown',40,1)
+  await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').title.includes('v2.')"),'comment to earlier version')
+  await waitFrame(2)
+  await key('ArrowUp',38,1)
+  await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').title.includes('v10.')"),'comment to newer version')
+  const paints = await evaluate('window.monitorVersion=false;window.versionPaints')
+  assert.ok(paints.some(p=>p.staged),'replacement decoded offscreen')
+  assert.ok(paints.every(p=>p.ready>=2 && !p.overlay),'visible version always decoded without loading overlay')
+}
+async function checkMultipleCuts() {
+  const two=path.join(path.dirname(extra),'FOG_0040_comp_v01.mp4')
+  fs.copyFileSync(extra,two);importPath=two
+  for (let i=0;i<2;i++) {
+    for (const type of ['mousePressed','mouseReleased']) await debug('Input.dispatchMouseEvent',{type,x:580,y:80,button:'right',clickCount:1})
+    await until(()=>evaluate("!!document.querySelector('[data-new-montage]')"),'new montage always available')
+    await evaluate("document.querySelector('[data-new-montage]').click()")
+    await until(()=>evaluate("!!document.querySelector('[data-import-disk]:enabled')"),'empty cut ready')
+    await evaluate("document.querySelector('[data-import-disk]').click()")
+    await until(()=>ids().then(s=>s.length===1),'import to independent cut')
+    const name=i?'FOG (2)':'FOG'
+    assert.equal(await evaluate("document.querySelector('.review-scene-summary strong').textContent"),name)
+    if (i===0) {
+      // Simulate a failed atomic replacement without touching anything outside the fixture.
+      fs.renameSync(project,project+'.previous'); fs.mkdirSync(project)
+      try {
+        await evaluate("document.querySelector('[data-scene-review] > header button').click()")
+        await until(()=>evaluate("document.querySelector('[data-scene-review] [role=alert]')?.textContent.includes('Не удалось сохранить')"),'failed autosave keeps edit open')
+        assert.equal((await ids()).length,1)
+      } finally {fs.rmdirSync(project);fs.renameSync(project+'.previous',project)}
+    }
+    await evaluate("document.querySelector('[data-scene-review] > header button').click()")
+    await until(()=>evaluate("!document.querySelector('[data-scene-review]')"),'close button autosave')
+    const saved=JSON.parse(fs.readFileSync(project,'utf8')).sceneEdits
+    assert.equal(saved.length,i+2)
+    assert.equal(saved.find(e=>e.assembly.name===name).assembly.shots[0].path,two)
+    const original=saved.find(e=>e.assembly.name==='SH')
+    assert.equal(original.drawings.find(m=>m.shot==='sh_10').comment,'Проверить край Б, Ю.')
+    assert.match(original.assembly.shots.find(s=>s.id==='sh_10').path,/v10\.mp4$/)
+  }
+  importPath=undefined
+}
 async function checkTimeline() {
   assert.ok(await evaluate("document.querySelector('[data-scene-review]').getBoundingClientRect().width>=innerWidth-1"))
   assert.equal(await evaluate("document.querySelector('.review-edit-actions')"),null)
@@ -281,6 +361,7 @@ app.whenReady().then(async()=>{
     await evaluate("document.querySelector('[data-shot=sh_10]').click()")
     await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 1'"),'back to first frame')
     await drawOnSecondFrame()
+    await checkComments()
     await moveClip('sh_10','sh_2')
     await until(()=>ids().then(s=>s[0]==='sh_10'),'reorder')
     await evaluate("document.querySelector('[data-shot=sh_2]').click()")
@@ -297,10 +378,8 @@ app.whenReady().then(async()=>{
     const fileId=(await ids())[2]
     await evaluate("(()=>{const dt=new DataTransfer(),ink=document.querySelector('.ink-label'),video=document.querySelector('.video-label');ink.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));video.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt}))})()")
     await until(()=>evaluate("!!document.querySelector('.video-first')"),'move video track above annotations')
-    await key('KeyS',83,2)
-    await until(()=>JSON.parse(fs.readFileSync(project,'utf8')).sceneEdits?.[0]?.hidden.includes('sh_2'),'save edits')
-    await until(() => evaluate('window.__previewvProjectState?.dirty === false'), 'save acknowledged by renderer')
     await close()
+    assert.ok(JSON.parse(fs.readFileSync(project,'utf8')).sceneEdits[0].hidden.includes('sh_2'),'Esc saves to disk without Ctrl+S')
     await menu('close-project')
     await until(()=>evaluate("!document.querySelector('[data-item-id=shot0]')"),'close board')
     await menu('open-recent')
@@ -320,7 +399,11 @@ app.whenReady().then(async()=>{
     await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 2' && !!document.querySelector('[data-frame-ink] polyline')"),'reopened mark restores correct shot and frame after F5')
     if (nativeExport) await checkExports()
     await checkDeliveryDialog()
+    await evaluate("document.querySelector('[data-comment-shot=sh_10]').click()")
+    await key('ArrowDown',40,1)
+    await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').title.includes('v10.')"),'pin version for autosave')
     await close()
+    await checkMultipleCuts()
     await point('[data-item-id=shot0]')
     await key('ArrowDown',40,1)
     await until(()=>evaluate("document.querySelector('[data-item-id=shot0] video').src.includes('v2.mp4')"),'Alt down board')
@@ -347,7 +430,7 @@ app.whenReady().then(async()=>{
     await compare('SH_2_comp_v1.mp4')
     assert.equal(await evaluate("document.querySelector('.review-file-pair select')"),null)
     await close()
-    console.log('PASS: fullscreen montage, wheel zoom, cross-shot playhead drag, canvas drag import, disk import, undo/redo, lane drag, Delete, Ctrl+S, independent reopen with shot, zoom and imported file, full scene from one tile, PRM fallback, sequential playback, reorder/remove, F5 scoped refresh, save/reopen, F7 previous/PRM/two explicit tiles, synchronized playback and seek, native wipe gesture')
+    console.log('PASS: right comment list, text and marker navigation across cuts, frame hotkeys, no blank frame during Alt version swaps, autosave/retry, three named montages, fullscreen montage, wheel zoom, cross-shot playhead drag, canvas drag import, disk import, undo/redo, lane drag, Delete, Ctrl+S, independent reopen with shot, zoom and imported file, full scene from one tile, PRM fallback, sequential playback, reorder/remove, F5 scoped refresh, save/reopen, F7 previous/PRM/two explicit tiles, synchronized playback and seek, native wipe gesture')
     clearTimeout(timeout); app.exit(0)
   }catch(error){console.error(error,await videos().catch(()=>[]),await evaluate("document.querySelector('[data-scene-review]')?.innerText").catch(()=>''));clearTimeout(timeout);app.exit(1)}
 })
