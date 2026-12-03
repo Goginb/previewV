@@ -166,13 +166,22 @@ async function checkExports() {
   console.log('PASS: storyboard PDF and clean PDF rasterized, annotated MP4 frame accuracy, cut order, audio and silence: '+movie)
 }
 async function checkDeliveryDialog() {
+  await evaluate("document.querySelector('[data-shot=sh_12]').click()")
+  await until(()=>evaluate("!!document.querySelector('[data-frame-ink]') && document.querySelector('.review-viewport video')?.currentSrc.includes('SH_12')"),'second shot for batch')
+  const pt=await evaluate("(()=>{const svg=document.querySelector('[data-frame-ink]');svg.scrollIntoView({block:'center',behavior:'instant'});const r=svg.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
+  for(const type of ['mousePressed','mouseReleased']) await debug('Input.dispatchMouseEvent',{type,...pt,button:'left',buttons:type==='mousePressed'?1:0,clickCount:1})
+  await until(()=>evaluate("!!document.querySelector('[data-mark=sh_12]')"),'two annotated shots')
   let choices
   ipcMain.removeHandler('review:prepare-delivery');ipcMain.removeHandler('review:send-delivery')
-  ipcMain.handle('review:prepare-delivery',(_event,dir,scene)=>{
+  ipcMain.handle('review:prepare-delivery',(_event,dir,scene,targets)=>{
     assert.equal(dir.toLowerCase(),path.dirname(path.dirname(path.dirname(a))).toLowerCase())
     const marks=scene.drawings.filter(m=>m.shot==='sh_10')
     assert.equal(marks[0].sourcePath,a,'original v10 retained after F5')
-    return {token:'test',targets:scene.shots.map(s=>({id:s.id,name:s.name,task:10,counts:{key:1},options:[{id:12,name:'На доработку'}]}))}
+    return {token:'test',targets:scene.shots.map((s,i)=>{
+      const child=i+51, task=targets[s.id] || (i===0?child:undefined)
+      return {id:s.id,name:s.name,task,needsTarget:!task,destinations:[{id:child,name:'compositing'}],
+        counts:task?{key:1}:{},options:task?[{id:12+i,name:'На доработку'}]:[]}
+    })}
   })
   ipcMain.handle('review:send-delivery',(_e,_token,c)=>{choices=c;return c.map(o=>({name:o.id,id:o.id,sent:1,status:o.status}))})
   await evaluate("document.querySelector('[data-shot=sh_10]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}))")
@@ -182,11 +191,14 @@ async function checkDeliveryDialog() {
   assert.equal(await evaluate("document.querySelector('[data-confirm-send]').disabled"),true)
   await evaluate("document.querySelector('.send-review button:last-child').click()")
   await evaluate("document.querySelector('[data-send-all]').click()")
-  await until(()=>evaluate("!!document.querySelector('[aria-label=\"Статус для всех\"]')"),'all tasks status')
-  await evaluate("(()=>{const s=document.querySelector('[aria-label=\"Статус для всех\"]');s.value='На доработку';s.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.repeat-question input').click()})()")
+  await until(()=>evaluate("!!document.querySelector('[aria-label=\"Задача для всех\"]')"),'missing subtask requires selection')
+  assert.equal(await evaluate("document.querySelector('[data-confirm-send]').disabled"),true)
+  await evaluate("(()=>{const s=document.querySelector('[aria-label=\"Задача для всех\"]');s.value='compositing';s.dispatchEvent(new Event('change',{bubbles:true}))})()")
+  await until(()=>evaluate("!!document.querySelector('[data-all-rework]')"),'all tasks have a work destination')
+  await evaluate("document.querySelector('[data-all-rework]').click();document.querySelector('.repeat-question input').click()")
   await evaluate("document.querySelector('[data-confirm-send]').click()")
   await until(()=>!!choices,'user initiated batch')
-  assert.ok(choices.every(c=>c.repeat && c.status===12))
+  assert.ok(choices.every((c,i)=>c.repeat && c.status===12+i))
   await evaluate("document.querySelector('.send-review button:last-child').click()")
 }
 async function compare(expected) {

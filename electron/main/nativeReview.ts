@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import helper from './mirada_review.py?raw'
@@ -74,7 +74,7 @@ async function nativeClip(shot: SceneShot, path: string, marks: FrameDrawing[], 
   return {name:shot.name,path,marks,frames:info.frameCount,fps:info.fps,width:sideways?v.height:v.width,height:sideways?v.width:v.height}
 }
 type Clip = Awaited<ReturnType<typeof nativeClip>>
-type Group = {id:string;name:string;clips:Clip[];target?:number;error?:string}
+type Group = {id:string;name:string;source:string;clips:Clip[];target?:number;error?:string}
 export async function writeMirada(scene:SceneExport, output:string, mirada:string, tools:Tools, signal:AbortSignal, progress:(label:string)=>void) {
   let done=0
   const clips=await mapConcurrent(scene.shots,3,async shot=>{
@@ -95,22 +95,26 @@ export function installReviewDelivery(tools:Tools) {
     if (running.has(owner)) throw Error('Идёт отправка.')
     const token=randomUUID()
     preparing.set(owner,token);plans.delete(owner)
-    const groups=await mapConcurrent(scene.shots.filter(s=>scene.drawings.some(m=>m.shot===s.id)),3,async shot=>{
-      const sources=new Map<string,FrameDrawing[]>()
+    const batches=scene.shots.flatMap(shot=>{
+      const versions=new Map<string,FrameDrawing[]>()
       for (const mark of scene.drawings.filter(m=>m.shot===shot.id)) {
         const path=mark.sourcePath || shot.path
-        sources.set(path,[...(sources.get(path) ?? []),mark])
+        const marks=versions.get(path)
+        if(marks) marks.push(mark)
+        else versions.set(path,[mark])
       }
-      const clips:Clip[]=[]
-      try {
-        for (const [path,marks] of sources) clips.push(await nativeClip(shot,path,marks,tools))
-        return {id:shot.id,name:shot.name,clips,target:targetsByShot[shot.id]}
-      } catch (e) {return {id:shot.id,name:shot.name,clips:[],error:e instanceof Error ? e.message : String(e)}}
+      return [...versions.entries()].map(([path,marks])=>({shot,path,marks,
+        id:versions.size===1 ? shot.id : shot.id+'@'+createHash('sha256').update(path).digest('hex').slice(0,16)}))
+    })
+    const groups=await mapConcurrent(batches,3,async ({shot,path,marks,id}):Promise<Group>=>{
+      const group={id,name:shot.name,source:basename(path),target:targetsByShot[id]}
+      try {return {...group,clips:[await nativeClip(shot,path,marks,tools)]}}
+      catch(e) {return {...group,clips:[],error:e instanceof Error ? e.message : String(e)}}
     })
     if (!groups.length) throw Error('Нет комментариев для отправки.')
     const ready=groups.filter(g=>!g.error)
     const found=ready.length ? await sdk<ReviewDestination[]>({action:'prepare',directory,groups:ready}) : []
-    const targets=groups.map(g=>found.find(t=>t.id===g.id) ?? {id:g.id,name:g.name,error:g.error || 'Задача не найдена.'})
+    const targets=groups.map(g=>({...found.find(t=>t.id===g.id),id:g.id,name:g.name,source:g.source,...(g.error?{error:g.error}:{})}))
     if (!event.sender.isDestroyed() && preparing.get(owner)===token) plans.set(owner,{token,directory,groups:ready,targets})
     return {token,targets}
   })
@@ -120,6 +124,7 @@ export function installReviewDelivery(tools:Tools) {
     const groups=plan.groups.flatMap(g=>{
       const choice=choices.find(c=>c.id===g.id), target=plan.targets.find(t=>t.id===g.id)
       if (!choice || !target || target.error) return []
+      if (!target.task || target.needsTarget || !target.destinations?.some(d=>d.id===target.task)) throw Error('Выберите подзадачу шота.')
       if (typeof choice.repeat!=='boolean' || (choice.status!==null && !target.options?.some(o=>o.id===choice.status))) throw Error('Недоступный статус.')
       return [{...g,selection:{task:target.task,counts:target.counts,status:choice.status,repeat:choice.repeat}}]
     })

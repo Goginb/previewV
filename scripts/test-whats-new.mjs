@@ -71,7 +71,7 @@ app.whenReady().then(async () => {
     await until(notice, 'update from known version')
     await openNotice()
     await until(() => evaluate(`document.querySelector('[data-whats-new]')?.open`), 'incremental history')
-    assert.deepEqual(await notes(), [version, '3.0.2', '3.0.1', '3.0.0', '0.2.85', '0.2.84', '0.2.83', '0.2.82', '0.2.81', '0.2.80', '0.2.79', '0.2.78', '0.2.77', '0.2.76'])
+    assert.deepEqual(await notes(), [version, '3.0.3', '3.0.2', '3.0.1', '3.0.0', '0.2.85', '0.2.84', '0.2.83', '0.2.82', '0.2.81', '0.2.80', '0.2.79', '0.2.78', '0.2.77', '0.2.76'])
     await evaluate(`document.querySelector('[data-whats-new] footer button').click()`)
     assert.deepEqual(await notes(), allNotes)
     console.log('PASS: old profile without version shows early releases, same version does not notify twice, context menu reopens all notes, known update shows only missed releases')

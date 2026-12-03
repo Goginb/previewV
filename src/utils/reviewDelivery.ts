@@ -1,6 +1,8 @@
 export interface ReviewDestination {
   id: string
   name: string
+  source?: string
+  needsTarget?: boolean
   path?: string
   task?: number
   error?: string

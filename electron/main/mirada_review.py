@@ -127,27 +127,42 @@ def history(db, tid):
 
 def deliver(db, request, group):
     tid, url, current = shot_target(db, request["directory"], group["name"], request.setdefault("_parents", {}))
-    destinations = [{"id":tid,"name":"Шот"}]
-    children = db.task_children(tid)
-    destinations.extend({"id":r[1],"name":r[4]} for r in children)
+    # Enumerate descendants from the verified shot, excluding the shot itself.
+    root_id, root_url = tid, url
+    tasks = {}
+    waiting = [(root_id, "")]
+    while waiting:
+        parent_id, prefix = waiting.pop()
+        for child in db.task_children(parent_id):
+            child_id = child[1]
+            if child_id == root_id or child_id in tasks:
+                continue
+            relative = prefix + child[4]
+            tasks[child_id] = (relative, child[36])
+            waiting.append((child_id, relative + "/"))
+    if not tasks:
+        raise ValueError("У шота нет доступной подзадачи для комментария.")
+    filenames = {Path(c["path"]).name.casefold() for c in group["clips"]}
+    owners = set()
+    for task_id in tasks:
+        matches = {Path(str(a[dbtypes.ATTACHMENT_DATA_FILE_NAME]).replace(chr(92), "/")).name.casefold()
+                   for a in db.task_attachments(task_id)
+                   if not a[2] and a[6] in (dbtypes.ATTACHMENT_TAG_FILE, dbtypes.ATTACHMENT_TAG_LINK)}
+        if filenames and filenames.issubset(matches):
+            owners.add(task_id)
+    eligible = owners or set(tasks)
+    destinations = [{"id":i,"name":tasks[i][0]} for i in tasks if i in eligible]
     chosen = group.get("target")
-    if chosen is None and children:
-        # The same filename may exist in two departments. Only an unambiguous original
-        # attachment in this shot identifies the work task automatically.
-        filenames = {Path(c["path"]).name.casefold() for c in group["clips"]}
-        owners = []
-        for dest in destinations:
-            matches = {Path(str(a[dbtypes.ATTACHMENT_DATA_FILE_NAME]).replace(chr(92), "/")).name.casefold()
-                       for a in db.task_attachments(dest["id"]) if not a[2] and a[6] in (dbtypes.ATTACHMENT_TAG_FILE, dbtypes.ATTACHMENT_TAG_LINK)}
-            if filenames and filenames.issubset(matches):
-                owners.append(dest["id"])
-        if len(owners) == 1:
-            chosen = owners[0]
-    if chosen and chosen != tid:
-        child = next((r for r in children if r[1] == chosen), None)
-        if not child:
-            raise ValueError("Выбранная подзадача больше не относится к шоту.")
-        tid, url, current = child[1], url + "/" + child[4], child[36]
+    if chosen is not None and chosen not in eligible:
+        raise ValueError("Назначение должно быть релевантной подзадачей этого шота.")
+    if chosen is None and len(owners) == 1:
+        chosen = next(iter(owners))
+    if chosen is None:
+        if request["action"] != "prepare":
+            raise ValueError("Выберите подзадачу исходного дейлика.")
+        return dict(id=group["id"],name=group["name"],path=root_url,needsTarget=True,
+                    destinations=destinations,options=[],counts={})
+    tid, url, current = chosen, root_url + "/" + tasks[chosen][0], tasks[chosen][1]
     choices = {int(r[0]):str(r[1]) for r in db.task_possible_statuses(tid)
                if r[0] is not None and r[1] and not str(r[1]).startswith('---')}
     if current and current not in choices:

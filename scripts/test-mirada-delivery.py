@@ -18,17 +18,19 @@ class Database:
         self.status = 3
         self.fail_upload = False
         self.fail_status = False
-        self.has_child = False
+        self.has_child = True
+        self.has_owner = True
 
     def task_by_url(self,url):
         assert url == "/Fixture/episodes/SH"
         return (1,)
 
     def task_children(self,tid):
+        if tid == 53: return []
         if tid == 42:
             if not self.has_child: return []
             row=[None]*40
-            row[1],row[4],row[36]=53,"compositing",3
+            row[1],row[4],row[36]=53,"compositing",self.status
             return [row]
         assert tid == 1
         row = [None]*40
@@ -44,7 +46,7 @@ class Database:
     def task_attachments(self,tid):
         row=[None]*11
         row[2],row[6],row[8]=0,5,"Z:/test/SH_0010_comp_v001.mp4"
-        return [row] if tid==53 else []
+        return [row] if tid==53 and self.has_owner else []
 
     def task_messages(self,tid):
         return self.rows
@@ -56,10 +58,11 @@ class Database:
         return 9
 
     def task(self,tid):
-        return self.task_children(1)[0]
+        assert tid == 53
+        return self.task_children(42)[0]
 
     def add_note(self,tid,parent,body):
-        assert tid == 42
+        assert tid == 53
         mid=len(self.rows)+1
         row=[None]*16
         row[1],row[7],row[13]=mid,body,9
@@ -71,7 +74,7 @@ class Database:
         if self.fail_upload:
             raise RuntimeError("mock unavailable storage")
         with closing(sqlite3.connect(path)) as db:
-            assert db.execute("select task_id from files").fetchone()[0] == 42
+            assert db.execute("select task_id from files").fetchone()[0] == 53
             assert db.execute("select path from versions").fetchone()[0].endswith("v001.mp4")
             assert db.execute("select duration from comments").fetchone()[0] == 4
             assert db.execute("select count(*) from bitmaps where type=2 and frame=1 and duration=4").fetchone()[0] == 1
@@ -82,7 +85,7 @@ class Database:
         return 123
 
     def task_set_status(self,tid,status):
-        assert tid == 42 and self.attachments
+        assert tid == 53 and self.attachments
         if self.fail_status:
             raise RuntimeError("mock unavailable status")
         self.status=status
@@ -126,10 +129,22 @@ with TemporaryDirectory() as tmp:
     assert len(db.rows)==2
     db.has_child=True
     assert run("prepare")["task"]==53, "original attachment routes to a task within this shot"
-    group["target"]=42
-    assert run("prepare")["task"]==42
-    group["target"]=999
+    for invalid in [42,999]:
+        group["target"]=invalid
+        for action in ["prepare","send"]:
+            try: run(action)
+            except ValueError: pass
+            else: raise AssertionError("root or unrelated target accepted")
+    del group["target"]
+    db.has_owner=False
+    assert run("prepare")["needsTarget"]
+    try: run("send")
+    except ValueError: pass
+    else: raise AssertionError("unconfirmed destination accepted")
+    group["target"]=53
+    assert run("prepare")["task"]==53
+    db.has_child=False
     try: run("prepare")
     except ValueError: pass
-    else: raise AssertionError("arbitrary unrelated target accepted")
+    else: raise AssertionError("empty shot offered as fallback")
 print("PASS: real Vista file with editable vector, range and text, targeted attachment, permitted status, duplicates, partial failure and retry")
