@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import type { CanvasItem, ItemUpdate } from '../types'
 import type { DeserializedProject, ProjectMeta, ViewportState } from '../types/project'
 import { computeAttachedItemIds } from '../utils/backdrops'
+import { mediaUrlToLocalPath } from '../utils/projectSerializer'
+import { normalizePathKey } from '../utils/sourcePaths'
 import { requestMediaWarmup } from '../utils/warmupCanvasMedia'
 import { useUiStore } from './uiStore'
 import type { SelectionMode } from '../utils/tileSelection'
@@ -68,6 +70,7 @@ interface CanvasState {
   canvasLocked: boolean
   clipboard: CanvasItem[]
   currentProjectPath: string | null
+  projectGeneration: number
   isDirty: boolean
   projectMeta: ProjectMeta | null
   imageEditModeId: string | null
@@ -82,7 +85,7 @@ interface CanvasState {
   addItems: (items: CanvasItem[]) => void
   updateItem: (id: string, updates: ItemUpdate) => void
   updateItemsBatch: (
-    updates: Array<{ id: string; updates: ItemUpdate }>,
+    updates: Array<{ id: string; updates: ItemUpdate; expectedSource?: string }>,
     options?: BatchUpdateOptions,
   ) => void
   replaceItems: (items: CanvasItem[], options?: ReplaceItemsOptions) => void
@@ -124,6 +127,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   canvasLocked: false,
   clipboard: [],
   currentProjectPath: null,
+  projectGeneration: 0,
   isDirty: false,
   projectMeta: null,
   imageEditModeId: null,
@@ -216,12 +220,14 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       recordHistory = false,
       clearFuture = recordHistory,
     } = options ?? {}
-    const updateMap = new Map(updates.map((entry) => [entry.id, entry.updates]))
+    const updateMap = new Map(updates.map((entry) => [entry.id, entry]))
     set((state) => ({
       ...(recordHistory ? { _past: pushPast(state._past, state.items) } : {}),
       items: state.items.map((item) => {
         const next = updateMap.get(item.id)
-        return next ? { ...item, ...next } : item
+        if (!next) return item
+        if (next.expectedSource && (item.type !== 'video' || normalizePathKey(item.sourceFilePath || mediaUrlToLocalPath(item.srcUrl)) !== normalizePathKey(next.expectedSource))) return item
+        return { ...item, ...next.updates }
       }),
       ...(markDirty ? { isDirty: true } : {}),
       ...(clearFuture ? { _future: [] } : {}),
@@ -604,6 +610,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
   loadProjectState: (project, projectPath) => {
     set({
+      projectGeneration: get().projectGeneration + 1,
       items: project.items,
       viewport: project.viewport,
       canvasLocked: project.canvasLocked ?? false,

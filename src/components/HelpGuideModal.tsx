@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { MEDIA_VERSION_HOTKEYS } from '../utils/mediaVersionTypes'
 import { VIDEO_FRAME_STEP_HOTKEYS } from '../utils/videoFrameStep'
 import { VIDEO_RATE_HOTKEY } from '../utils/videoPlaybackRate'
 import { TILE_SELECTION_HOTKEYS } from '../utils/tileSelection'
@@ -193,6 +194,7 @@ const HOTKEY_GROUPS: HotkeyGroup[] = [
       { keys: 'Space', action: 'Play / pause выбранных видео' },
       ...VIDEO_FRAME_STEP_HOTKEYS,
       VIDEO_RATE_HOTKEY,
+      ...MEDIA_VERSION_HOTKEYS,
       { keys: '~ / Ё', action: 'Включить или выключить звук видео при наведении' },
       { keys: 'H', action: 'Отразить выбранные медиа по горизонтали' },
       { keys: 'V', action: 'Отразить выбранные медиа по вертикали' },
@@ -416,6 +418,16 @@ export const HelpGuideModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               <p className="mt-2 text-sm leading-6 text-themeText-200">
                 В меню правой кнопки выберите <b>Import PRM</b>, укажите год и проект и включите <b>Весь проект</b>.
                 PreviewV соберёт ПРМ из всех сцен и серий. Можно оставить только последние версии.
+              </p>
+            </section>
+
+            <section className="mt-5 rounded-xl border border-[var(--menu-border)] px-4 py-4">
+              <h3 className="text-sm font-semibold text-themeText-100">Обновление дейликов и ПРМ</h3>
+              <p className="mt-2 text-sm leading-6 text-themeText-200">
+                <b>F5</b> проверяет весь холст и обновляет плитки на месте. <b>F6</b> добавляет последнюю версию рядом.
+                Если уже выложены v001 и v002, при появлении v003 команда F5 заменит v002. Команда F6 оставит все три.
+                Проверяются исходные папки. Варианты comp, precomp и ViewInCut обновляются отдельно.
+                Обе команды можно отменить через Ctrl+Z.
               </p>
             </section>
 

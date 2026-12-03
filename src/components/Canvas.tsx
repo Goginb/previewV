@@ -1787,6 +1787,7 @@ export const Canvas: React.FC = () => {
       const droppedVideoUrls: string[] = []
       const newItems: CanvasItem[] = []
       const deferredVideoResolves: Promise<{
+        expectedSource?: string
         id: string
         srcUrl: string
         proxyFilePath?: string
@@ -1817,6 +1818,7 @@ export const Canvas: React.FC = () => {
               if (!resolved.srcUrl || resolved.srcUrl === srcUrl) return null
               return {
                 id: tileId,
+                expectedSource: nativePath,
                 srcUrl: resolved.srcUrl,
                 ...(resolved.proxyFilePath ? { proxyFilePath: resolved.proxyFilePath } : {}),
                 ...(resolved.proxyForSourcePath ? { proxyForSourcePath: resolved.proxyForSourcePath } : {}),
@@ -1865,14 +1867,10 @@ export const Canvas: React.FC = () => {
       if (deferredVideoResolves.length > 0) {
         void Promise.all(deferredVideoResolves).then((resolved) => {
           const updates = resolved
-            .filter((r): r is {
-              id: string
-              srcUrl: string
-              proxyFilePath?: string
-              proxyForSourcePath?: string
-            } => !!r)
+            .filter((r): r is NonNullable<typeof r> => !!r)
             .map((r) => ({
               id: r.id,
+              expectedSource: r.expectedSource,
               updates: {
                 srcUrl: r.srcUrl,
                 ...(r.proxyFilePath ? { proxyFilePath: r.proxyFilePath } : {}),

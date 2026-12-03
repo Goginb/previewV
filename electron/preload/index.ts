@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     duplicateMediaImportDialog: (payload: { count: number }) =>
       ipcRenderer.invoke('duplicate-media-import-dialog', payload),
     getStudioImportLayout: (year: string, project: string, kind?: 'prm' | 'dailies') => ipcRenderer.invoke('studio:get-import-layout', { year, project, kind }),
+    scanMediaVersions: (paths: string[]) => ipcRenderer.invoke('media:scan-versions', paths),
     scanDailies: (payload: { year: string; project: string; episode?: string; scene: string; priorities: string[] }) =>
       ipcRenderer.invoke('scan-dailies', payload),
     getDailiesYears: () => ipcRenderer.invoke('dailies:get-years'),

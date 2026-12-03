@@ -232,6 +232,7 @@ export function hydrateProjectVideoSources(
     let failed = 0
     const total = dedupedResolveQueue.length
     const pendingUpdates = new Map<string, {
+      expectedSource: string
       srcUrl: string
       sourceFilePath: string
       proxyFilePath?: string
@@ -239,7 +240,7 @@ export function hydrateProjectVideoSources(
     }>()
     const flushUpdates = () => {
       if (pendingUpdates.size === 0) return
-      const updates = Array.from(pendingUpdates.entries()).map(([id, updates]) => ({ id, updates }))
+      const updates = Array.from(pendingUpdates, ([id, { expectedSource, ...updates }]) => ({ id, expectedSource, updates }))
       pendingUpdates.clear()
       useCanvasStore.getState().updateItemsBatch(updates, { recordHistory: false, markDirty: false })
     }
@@ -305,7 +306,7 @@ export function hydrateProjectVideoSources(
           }))
         if (updates.length > 0) {
           for (const update of updates) {
-            pendingUpdates.set(update.id, update.updates)
+            pendingUpdates.set(update.id, { ...update.updates, expectedSource: task.sourceFilePath })
           }
           // Keep UI responsive: push batched updates instead of per-source re-render storms.
           if (pendingUpdates.size >= 64) flushUpdates()

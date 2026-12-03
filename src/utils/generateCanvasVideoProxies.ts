@@ -75,7 +75,7 @@ export async function generateCanvasVideoProxies(): Promise<void> {
     const bySourcePath = new Map(
       resolved.map((entry) => [normalizePathKey(entry.path), entry.resolved] as const),
     )
-    const updates: Array<{ id: string; updates: ItemUpdate }> = []
+    const updates: Array<{ id: string; expectedSource: string; updates: ItemUpdate }> = []
     for (const item of state.items) {
       if (item.type !== 'video') continue
       const sourcePath = extractVideoSourcePath(item)
@@ -84,6 +84,7 @@ export async function generateCanvasVideoProxies(): Promise<void> {
       if (!match) continue
       updates.push({
         id: item.id,
+        expectedSource: sourcePath,
         updates: {
           srcUrl: match.srcUrl,
           sourceFilePath: match.sourceFilePath,

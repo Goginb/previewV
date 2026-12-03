@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react'
+import { MEDIA_VERSION_HOTKEYS } from '../utils/mediaVersionTypes'
 import { VIDEO_FRAME_STEP_HOTKEYS } from '../utils/videoFrameStep'
 import { VIDEO_RATE_HOTKEY } from '../utils/videoPlaybackRate'
 import { TILE_SELECTION_HOTKEYS } from '../utils/tileSelection'
@@ -34,6 +35,7 @@ const HOTKEY_GROUPS = [
       { keys: 'Space', action: 'Пуск или пауза видео' },
       ...VIDEO_FRAME_STEP_HOTKEYS,
       VIDEO_RATE_HOTKEY,
+      ...MEDIA_VERSION_HOTKEYS,
       { keys: 'F3', action: 'Видео — снять кадр; изображение — рисовать; ещё раз — запечь рисунок' },
       { keys: 'H', action: 'Отразить выбранное по горизонтали' },
       { keys: 'V', action: 'Отразить выбранное по вертикали' },

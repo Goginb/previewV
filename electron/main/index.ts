@@ -32,6 +32,7 @@ import {
 } from '../../src/utils/projectSerializer'
 import type { CanvasItem, ImageItem } from '../../src/types'
 import type { DeserializedProject, ProjectFile } from '../../src/types/project'
+import { scanMediaVersions } from './mediaVersionScanner'
 import { scanDailiesFolder, getDailiesYears, getDailiesProjects, getDailiesScenes } from './dailiesScanner'
 import { scanPrmFolder, scanPrmProject, getPrmYears, getPrmProjects, getPrmScenes } from './prmScanner'
 import { importPrmBriefs, importPrmProjectBriefs } from './cerebroPrmBriefs'
@@ -2106,6 +2107,11 @@ app.whenReady().then(() => {
 
   ipcMain.handle('scan-prm', async (_e, payload: any) => {
     return await scanPrmFolder(payload)
+  })
+
+  ipcMain.handle('media:scan-versions', (_event, paths: unknown) => {
+    if (!Array.isArray(paths)) throw new Error('Expected source paths')
+    return scanMediaVersions(paths)
   })
 
   ipcMain.handle('scan-prm-project', async (_event, payload) => scanPrmProject(payload))

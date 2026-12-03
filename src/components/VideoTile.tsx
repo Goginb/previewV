@@ -110,12 +110,13 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
   const repairedAudioSrcRef = useRef('')
   const restorePlayingRef = useRef(false)
   const mediaActive = (shouldLoadVideo ?? true) && !isHidden && !isFarZoomMode
-  const [previewFrame, setPreviewFrame] = useState<string>()
+  const [previewFrame, setPreviewFrame] = useState<{ source: string; url: string }>()
 
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [paused, setPaused] = useState(true)
   const [activeSrcUrl, setActiveSrcUrl] = useState(tile.srcUrl)
+  const poster = previewFrame?.source === activeSrcUrl ? previewFrame.url : undefined
   const activeSrcUrlRef = useRef(tile.srcUrl)
   const frameInfo = useVideoFrameInfo(activeSrcUrl, mediaActive)
   const failedSrcUrlsRef = useRef<Set<string>>(new Set())
@@ -463,7 +464,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
           canvas.width = Math.max(1, Math.round(video.videoWidth * ratio))
           canvas.height = Math.max(1, Math.round(video.videoHeight * ratio))
           canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
-          setPreviewFrame(canvas.toDataURL('image/jpeg', 0.72))
+          setPreviewFrame({ source: activeSrcUrl, url: canvas.toDataURL('image/jpeg', 0.72) })
         } catch {
           // A cached preview is optional; releasing the decoder is still required.
         }
@@ -977,7 +978,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
           )}
           <video
             ref={videoRef}
-            poster={previewFrame}
+            poster={poster}
             className="absolute inset-0 w-full h-full object-contain"
             style={{
               display: showNavigationPreview ? 'none' : undefined,
@@ -989,7 +990,7 @@ export const VideoTile = memo(function VideoTile({ tile, scale, isSelected, isHi
             playsInline
             preload={mediaActive ? 'auto' : 'none'}
           />
-          {!mediaActive && !previewFrame && !showNavigationPreview && (
+          {!mediaActive && !poster && !showNavigationPreview && (
             <div className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs" style={{ background: previewBackground, color: hexToRgba(uiColorSoft, 0.92) }}>
               {tile.fileName}
             </div>

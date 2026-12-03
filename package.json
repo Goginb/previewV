@@ -1,6 +1,6 @@
 {
   "name": "previewv",
-  "version": "0.2.85",
+  "version": "3.0.0",
   "description": "Infinite canvas video reference board",
   "type": "module",
   "main": "out/main/index.js",
@@ -21,6 +21,7 @@
     "build:win:all": "npm run ensure:ffmpeg && npm run build && electron-builder --win nsis --win portable --win zip && npm run sync:version-marker",
     "build:mac": "npm run ensure:ffmpeg && npm run build && electron-builder --mac dmg zip && npm run sync:version-marker",
     "build:dist": "npm run build:win:all",
+    "test:media-versions": "electron scripts/test-media-versions.mjs",
     "test:large-drag": "electron scripts/test-large-drag.mjs",
     "test:folder-import": "electron scripts/test-folder-import.mjs",
     "test:prm-frames": "electron scripts/test-prm-and-frames.mjs",

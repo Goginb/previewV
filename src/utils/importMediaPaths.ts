@@ -236,6 +236,7 @@ export async function importMediaPathsToCanvas(
       if (!resolved.srcUrl || resolved.srcUrl === entry.currentSrcUrl) return null
       return {
         id: entry.id,
+        expectedSource: entry.originalPath,
         updates: {
           srcUrl: resolved.srcUrl,
           ...(resolved.proxyFilePath ? { proxyFilePath: resolved.proxyFilePath } : {}),
@@ -243,7 +244,7 @@ export async function importMediaPathsToCanvas(
         },
       }
     }).then((updates) => {
-      const batch = updates.filter((u): u is { id: string; updates: { srcUrl: string } } => !!u)
+      const batch = updates.filter((u): u is NonNullable<typeof u> => !!u)
       if (batch.length === 0) return
       updateItemsBatch(batch, { recordHistory: false, markDirty: false })
     })

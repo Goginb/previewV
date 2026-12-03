@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { MediaVersionShortcuts } from './components/MediaVersionShortcuts'
 import { VideoAudioNotice } from './components/VideoAudioNotice'
 import { WhatsNew } from './components/WhatsNew'
 import { Canvas } from './components/Canvas'
@@ -511,6 +512,7 @@ const App: React.FC = () => {
       </svg>
       <ProjectLoadingOverlay />
       <VideoAudioNotice />
+      <MediaVersionShortcuts blocked={!!(closePrompt || proxyPrompt)} />
       <WhatsNew />
       {helpOpen && <HelpGuideModal onClose={() => setHelpOpen(false)} />}
       {importantHotkeysOpen && (

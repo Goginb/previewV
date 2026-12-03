@@ -1,3 +1,4 @@
+import type { MediaVersionScan } from './utils/mediaVersionTypes'
 import type { ReleaseNoticeInfo } from './utils/releaseNotes'
 import type { VideoAudioResult } from './utils/videoAudio'
 import type { ImageStorage } from './types'
@@ -72,6 +73,7 @@ export interface ElectronProjectAPI {
     count: number
   }) => Promise<'add' | 'skip' | 'cancel'>
   getStudioImportLayout: (year: string, project: string, kind?: StudioImportKind) => Promise<StudioImportLayout>
+  scanMediaVersions: (paths: string[]) => Promise<MediaVersionScan>
   scanDailies: (payload: {
     year: string
     project: string

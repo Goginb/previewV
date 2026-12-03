@@ -51,6 +51,19 @@ function resetStore(): void {
   })
 }
 
+test('late proxy preparation for a replaced source cannot overwrite its new version', () => {
+  resetStore()
+  const clip = video('tile', 'shot_v2.mov', 0)
+  useCanvasStore.setState({ items: [clip] })
+  const apply = (source: string) => useCanvasStore.getState().updateItemsBatch([{
+    id: clip.id, expectedSource: source, updates: { srcUrl: 'media:///C:/proxy.mp4' },
+  }], { markDirty: false })
+  apply('C:/clips/shot_v1.mov')
+  assert.equal(useCanvasStore.getState().items[0], clip)
+  apply('C:/clips/shot_v2.mov')
+  assert.equal((useCanvasStore.getState().items[0] as typeof clip).srcUrl, 'media:///C:/proxy.mp4')
+})
+
 test('viewport changes do not dirty the project', () => {
   resetStore()
   useCanvasStore.setState({ items: [note('note-a', 10, 10)] })
