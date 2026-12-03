@@ -8,8 +8,9 @@ import { mediaUrlToLocalPath } from '../utils/projectSerializer'
 import { distinctMontageName, importedSceneName, orderedShots, type SceneShot, type SceneEdit, type MontageView } from '../utils/sceneReview'
 import { isMediaFilePath } from '../utils/mediaFileExtensions'
 import { boardShot, fileShot, MontageCanvasImport } from './MontageCanvasImport'
-import { MontageComments, type MontageComment } from './MontageComments'
-import { saveActiveProject } from '../utils/saveActiveProject'
+import { MontageComments, type MarkEditor, type MontageComment } from './MontageComments'
+import { WindowTitleBar } from './WindowTitleBar'
+import { saveActiveProject, waitForProjectSave } from '../utils/saveActiveProject'
 import { SceneTracks } from './SceneTracks'
 import { SendReview } from './SendReview'
 import { replaceDrawing, type FrameDrawing, type SceneExport, type ExportKind } from '../utils/sceneDrawings'
@@ -61,7 +62,7 @@ function ComparePanel({ sources }: { sources: ReviewSource[] }) {
 }
 
 function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
-  beforeClose: React.MutableRefObject<(() => Promise<void>) | undefined>
+  beforeClose: React.MutableRefObject<((discard:boolean) => Promise<void>) | undefined>
   source: string; savedKey?: string; picking: boolean; setPicking(value: boolean): void
 }) {
   const [sceneKey, setSceneKey] = useState(savedKey ?? '')
@@ -72,13 +73,40 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
   const [busy, setBusy] = useState(true)
   const [frame,setFrame]=useState(1)
   const [selectedMark,setSelectedMark]=useState<{shot:string;frame:number}>()
+  const [editor,setEditor]=useState<MarkEditor>()
   const [delivery,setDelivery]=useState<SceneExport>()
   const stepping=useRef(false)
   const versionJob = useRef<{done:Promise<void>; finish:()=>void}>()
   const closing = useRef(false)
+  const discarded = useRef(false)
+  const checkpoint = useRef(useCanvasStore.getState())
+  const sessionScene = useRef(sceneKey)
+  sessionScene.current=sceneKey
+  useEffect(()=>useCanvasStore.subscribe((state,previous)=>{
+    if (!state.isDirty && previous.isDirty && state.projectGeneration===checkpoint.current.projectGeneration)
+      checkpoint.current=state
+  }),[])
   useEffect(() => {
-    beforeClose.current = async () => {
+    beforeClose.current = async discard => {
       closing.current=true
+      if (discard) {
+        discarded.current=true
+        mounted.current=false
+        versionJob.current?.finish()
+        setPlaying(false)
+        await waitForProjectSave()
+        const state=useCanvasStore.getState(), base=checkpoint.current, key=sessionScene.current
+        if (!key || state.projectGeneration!==base.projectGeneration) return
+        const others=state.sceneEdits.filter(e=>e.scene!==key)
+        const previousOthers=base.sceneEdits.filter(e=>e.scene!==key)
+        const sameOthers=others.length===previousOthers.length && others.every((e,i)=>e===previousOthers[i])
+        const original=base.sceneEdits.find(e=>e.scene===key)
+        if (original && !sameOthers) others.splice(Math.min(base.sceneEdits.indexOf(original),others.length),0,original)
+        const sameCanvas=state.items===base.items && state.viewport===base.viewport && state.canvasLocked===base.canvasLocked
+        useCanvasStore.setState({sceneEdits:sameOthers ? base.sceneEdits : others,
+          isDirty:base.isDirty || !sameCanvas || !sameOthers})
+        return
+      }
       try {setPlaying(false); await versionJob.current?.done; await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()))}
       finally {closing.current=false}
     }
@@ -136,12 +164,17 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
   function goTo(shot:string, at:number, mark?:FrameDrawing, last=false) {
     versionJob.current?.finish(); versionJob.current=undefined
     setReplacement(undefined); setPlaying(false)
+    setEditor(e=>mark && e?.shot===mark.shot && e.frame===mark.frame ? e : undefined)
     if (mark) { setShowInk(true); setReveal({shot,frame:at}) }
     if (active && shot!==active.id) {
       setCut({from:active.id,shot,frame:at,last,mark})
     } else {
       setCut(undefined); setJump({shot,frame:at,last}); setFrame(at); setSelectedMark(mark)
     }
+  }
+  function finishMark() {
+    if (selected && !selected.strokes.length && !selected.comment?.trim()) changeMark(selected,null)
+    setEditor(undefined)
   }
   function goToEntry(entry: MontageComment) { goTo(entry.shot.id,entry.mark.frame,entry.mark) }
   function changeMark(old:FrameDrawing,next:FrameDrawing|null) {
@@ -165,7 +198,7 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
     const generation = useCanvasStore.getState().projectGeneration
     function flush() {
       const current = latestView.current, state = useCanvasStore.getState()
-      if (!current || state.projectGeneration !== generation) return
+      if (discarded.current || !current || state.projectGeneration !== generation) return
       const original = state.sceneEdits.find(e => e.scene === current.scene)
       const view = {...current.view, ...timelineView.current}
       if (original && (original.view?.shot !== view.shot || original.view.frame !== view.frame ||
@@ -302,7 +335,7 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
     }
   },[replacement,active?.id,active?.path,picking])
   function commitVersion() {
-    if (!replacement || !active || active.id !== replacement.shot || active.path !== replacement.from) return
+    if (discarded.current || !replacement || !active || active.id !== replacement.shot || active.path !== replacement.from) return
     const latest = useCanvasStore.getState().sceneEdits.find(e => e.scene === sceneKey)
     if (!latest?.assembly) return
     storeEdit({...latest,assembly:{...latest.assembly,shots:latest.assembly.shots.map(s=>s.id===active.id ?
@@ -311,13 +344,13 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
     versionJob.current?.finish(); versionJob.current=undefined
   }
   function updateDrawings(drawings:FrameDrawing[]) {
-    if (sceneKey) storeEdit({scene:sceneKey,order:[],hidden:[],...edit,drawings})
+    if (sceneKey && !discarded.current) storeEdit({scene:sceneKey,order:[],hidden:[],...edit,drawings})
   }
   function openSend(only?:string) {
     if (!scene) return
     setPlaying(false)
     const scope=shots.filter(s=>s.kind !== 'file' && (!only || s.id===only))
-    setDelivery({scene:scene.name,shots:scope,drawings:(edit?.drawings ?? []).filter(m=>scope.some(s=>s.id===m.shot))})
+    setDelivery({scene:scene.name,shots:scope,drawings:(edit?.drawings ?? []).filter(m=>(m.strokes.length || m.comment?.trim()) && scope.some(s=>s.id===m.shot))})
   }
   async function exportScene(kind: ExportKind) {
     if (!scene || !shots.length || exportId.current) return
@@ -328,7 +361,7 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
       const exportShots = await Promise.all(shots.map(async shot => shot.imageData ?
         { ...shot, path: await window.electronAPI!.projectAPI.montageImagePath(shot.imageData), imageData: undefined } : shot))
       const path = await window.electronAPI!.projectAPI.exportScene(kind, {
-        scene: scene.name, shots: exportShots, drawings: showInk ? edit?.drawings ?? [] : []
+        scene: scene.name, shots: exportShots, drawings: showInk ? edit?.drawings?.filter(m=>m.strokes.length || m.comment?.trim()) ?? [] : []
       }, id)
       if (exportId.current === id) setExportStatus(path ? 'Сохранено · ' + path : 'Экспорт отменён')
     } catch (err) {
@@ -394,6 +427,11 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
       }
     }
     function keys(e: KeyboardEvent) {
+      if (editor && selected && !delivery && !picking && e.key==='Enter' && !e.isComposing &&
+          !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !isTypingTarget(e) &&
+          !(e.target as HTMLElement)?.closest('button')) {
+        e.preventDefault(); e.stopImmediatePropagation(); finishMark(); return
+      }
       if (isTypingTarget(e) || e.altKey || delivery || picking) return
       const mod = e.ctrlKey || e.metaKey
       const action = mod && e.code === 'KeyZ' ? (e.shiftKey ? 'redo' : 'undo') :
@@ -442,8 +480,15 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
           ink={{
             visible:showInk, marks:edit?.drawings?.filter(mark=>mark.shot===shot.id) ?? [],
             jump:!hidden && jump?.shot===active.id ? jump : undefined, show:()=>setShowInk(true),
-            position:setFrame, erase:removed=>updateDrawings((edit?.drawings ?? []).map(m=>({...m,strokes:m.strokes.filter(s=>!removed.has(s))})).filter(m=>m.strokes.length)),
-            change:(at,strokes)=>{updateDrawings(replaceDrawing(edit?.drawings ?? [],active.id,at,strokes,active.path));setSelectedMark({shot:active.id,frame:at})}
+            editFrame:!hidden && editor?.shot===shot.id && editor.part!=='text' ? editor.frame : undefined,
+            position:setFrame, change:(at,strokes)=>{
+              const marks=edit?.drawings ?? []
+              const target=marks.find(m=>m.shot===shot.id && m.frame===at)
+              if (hidden || request || (target && (editor?.shot!==shot.id || editor.frame!==at || editor.part==='text'))) return
+              updateDrawings(replaceDrawing(marks,shot.id,at,strokes,shot.path))
+              setSelectedMark({shot:shot.id,frame:at})
+              if (!target) setEditor({shot:shot.id,frame:at,part:'new'})
+            }
           }} playing={playing && !hidden} onPlaying={setPlaying} onEnd={()=>{
             if (!standby || !standbyKey) {setPlaying(false);return}
             const target = {from:active.id,shot:standby.id,frame:1,autoplay:true}
@@ -452,11 +497,12 @@ function MontagePanel({ source, savedKey, picking, setPicking, beforeClose }: {
           }}/>
         </div>
       })}
-      <MontageComments entries={entries} selected={selected} select={mark=>goTo(mark.shot,mark.frame,mark)} change={changeMark}/>
+      <MontageComments entries={entries} selected={selected} editor={editor} finish={finishMark}
+        edit={(mark,part)=>{goTo(mark.shot,mark.frame,mark);setEditor({shot:mark.shot,frame:mark.frame,part})}} select={mark=>goTo(mark.shot,mark.frame,mark)} change={changeMark}/>
       </div>
     </>}
     {scene && <>
-      <SceneTracks shots={shots} marks={edit?.drawings ?? []} active={request && !request.autoplay ? standby : active} frame={request && !request.autoplay ? request.frame : frame} visible={showInk}
+      <SceneTracks shots={shots} marks={edit?.drawings ?? []} active={active} frame={frame} visible={showInk}
         initialView={edit?.view} onView={(zoom,scroll) => {timelineView.current={zoom,scroll}}}
         videoFirst={!!edit?.videoFirst} flipTracks={() => { if (edit) storeEdit({...edit, videoFirst:!edit.videoFirst}) }}
         addFiles={addFiles} pickDisk={async () => { try { addFiles(await window.electronAPI!.projectAPI.pickMontageFiles()) } catch (err) { setMessage(String(err)) } }}
@@ -488,18 +534,18 @@ export function SceneReview({ blocked }: { blocked: boolean }) {
   const [session, setSession] = useState<Session | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const [picking,setPicking] = useState(false)
-  const beforeClose=useRef<()=>Promise<void>>()
+  const beforeClose=useRef<(discard:boolean)=>Promise<void>>()
   const closeLock = useRef(false)
   const [saving,setSaving] = useState(false)
   const [saveError,setSaveError] = useState('')
-  async function close() {
+  async function close(discard=false) {
     if (closeLock.current) return
     if (session?.mode === 'scene') {
       closeLock.current=true; setSaving(true); setSaveError('')
       try {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-        await beforeClose.current?.()
-        const ok = await saveActiveProject()
+        await beforeClose.current?.(discard)
+        const ok = discard || await saveActiveProject()
         if (!ok) { setSaveError('Выберите файл проекта, чтобы сохранить и закрыть монтаж.'); return }
       } catch (err) {
         setSaveError('Не удалось сохранить монтаж. '+(err instanceof Error ? err.message : String(err))); return
@@ -511,9 +557,10 @@ export function SceneReview({ blocked }: { blocked: boolean }) {
     const el = dialog.current
     if (!session || !el) return
     if (el.open) el.close()
+    if (blocked) return
     if (picking) el.show()
     else el.showModal()
-  }, [session,picking])
+  }, [session,picking,blocked])
   useEffect(() => {
     const open = (mode: string, anchor?: string) => {
       const state = useCanvasStore.getState()
@@ -546,8 +593,11 @@ export function SceneReview({ blocked }: { blocked: boolean }) {
   const title = session.mode === 'scene' ? 'Монтаж сцены' : 'Сравнение'
   return <dialog ref={dialog} data-previewv-modal="true" data-scene-review={session.mode} aria-label={title}
     className={'scene-review' + (picking ? ' picking-board' : '')} onCancel={e => { if(e.target===e.currentTarget){e.preventDefault();close()} }}>
+    {session.mode==='scene' && !picking && <WindowTitleBar title="PreviewV · Монтаж"/>}
     <header><h2>{title}</h2>{saveError && <span role="alert">{saveError}</span>}
-      <button aria-label="Закрыть" type="button" autoFocus disabled={saving} onClick={()=>void close()}>{saving?'Сохранение…':'Закрыть · Esc'}</button></header>
+      <div className="montage-close-actions">{session.mode==='scene' && <button data-discard-montage type="button" disabled={saving} onClick={()=>void close(true)}>Закрыть без сохранения</button>}
+        <button aria-label="Закрыть" type="button" autoFocus disabled={saving} onClick={()=>void close()}>{saving?'Закрываю…':session.mode==='scene'?'Сохранить и закрыть · Esc':'Закрыть · Esc'}</button>
+      </div></header>
     {saving && <div className="montage-saving" aria-busy="true"/>}
     {session.mode === 'scene' ? <MontagePanel beforeClose={beforeClose} source={session.path} savedKey={session.savedKey} picking={picking} setPicking={setPicking} /> : session.mode === 'compare'
       ? <ComparePanel sources={session.sources} /> : <p role="status" className="review-status">{session.text}</p>}

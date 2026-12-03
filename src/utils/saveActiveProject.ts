@@ -3,6 +3,8 @@ import { flushImageAnnotations } from './flushImageAnnotations'
 
 let pending: Promise<boolean> | undefined
 
+export async function waitForProjectSave() { await pending?.catch(() => false) }
+
 /** Manual save and montage close share the writer, including the first Save As dialog. */
 export function saveActiveProject(force = false): Promise<boolean> {
   if (pending) {

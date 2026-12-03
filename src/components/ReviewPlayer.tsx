@@ -52,7 +52,7 @@ interface PlayerProps {
   prmAudio?: string | null
   staging?: {frame:number; last?:boolean; start?:boolean; ready():void; fail(message:string):void}
   navigation?: { previous?: () => void; next?: () => void; previousShot?: () => void; nextShot?: () => void }
-  ink?: { visible: boolean; marks: FrameDrawing[]; jump?: { frame: number; last?: boolean }; change: (frame: number, strokes: InkStroke[]) => void; erase: (removed: Set<InkStroke>) => void; position: (frame: number) => void; show: () => void }
+  ink?: { visible: boolean; marks: FrameDrawing[]; editFrame?: number; jump?: { frame: number; last?: boolean }; change: (frame: number, strokes: InkStroke[]) => void; position: (frame: number) => void; show: () => void }
 }
 
 export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, navigation, prmAudio }: PlayerProps) {
@@ -80,8 +80,15 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, na
   const frame = a.type === 'image' ? 1 : info ? frameAtTime(time, info) : 0
   const marks = ink?.marks.filter(mark => mark.frame <= frame && frame <= (mark.endFrame ?? mark.frame)) ?? []
   const strokes = marks.flatMap(mark => mark.strokes)
-  const destination = marks.find(m => m.frame === frame) ?? marks.find(m => m.frame === ink?.jump?.frame)
-  const addStroke = (stroke:InkStroke) => ink?.change(destination?.frame ?? frame,[...(destination?.strokes ?? []),stroke])
+  const destination = marks.find(m => m.frame === ink?.editFrame)
+  const editableStrokes = destination?.strokes ?? []
+  const canDraw = !staging && (!!destination || !marks.some(m=>m.frame===frame))
+  const addStroke = (stroke:InkStroke) => {
+    if (canDraw) ink?.change(destination?.frame ?? frame,[...editableStrokes,stroke])
+  }
+  const erase = (removed:Set<InkStroke>) => {
+    if (destination) ink?.change(destination.frame,editableStrokes.filter(s=>!removed.has(s)))
+  }
   useEffect(() => { if (frame && !staging) ink?.position(frame) }, [frame, ink?.position, !!staging])
   const [wipe, setWipe] = useState(50)
   const [error, setError] = useState('')
@@ -234,8 +241,8 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, na
       onError={()=>setAudio({source:soundtrack.source,ready:true})} />}
     <div className="review-viewport">
       {layer(a, primary.url, 'a')}
-      {ink && loaded && size.width > 0 && frame > 0 && <FrameInk {...size} strokes={ink.visible ? strokes : []} color={color}
-        onPause={() => {scrubStart.current=frame;onPlaying(false);ink.show()}} onAdd={addStroke} onErase={ink.erase}
+      {ink && loaded && size.width > 0 && frame > 0 && <FrameInk {...size} strokes={ink.visible ? strokes : []} editableStrokes={editableStrokes} canDraw={canDraw} color={color}
+        onPause={() => {scrubStart.current=frame;onPlaying(false);ink.show()}} onAdd={addStroke} onErase={erase}
         onScrub={delta => { if (info) seek(timeForFrame(scrubStart.current+delta,info)) }} />}
       {b && <>
         <div className="review-wipe-layer" style={{ clipPath: 'inset(0 0 0 ' + wipe + '%)' }}>{layer(b, secondary.url, 'b')}</div>
@@ -250,8 +257,8 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink, staging, na
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="m15 4 3-2 3 3-2 3-8 8-4-4zM8 14c-5-1-3 5-6 6 4 2 9-1 8-4"/></svg>
         <input type="color" aria-label="Цвет кисти" value={color} onChange={e=>setColor(e.target.value)}/>
       </label>
-      <button title="Убрать последний штрих" aria-label="Убрать последний штрих" disabled={!strokes.length || playing}
-        onClick={()=>ink.erase(new Set(strokes.slice(-1)))}>↶</button>
+      <button title="Убрать последний штрих" aria-label="Убрать последний штрих" disabled={!editableStrokes.length || playing}
+        onClick={()=>erase(new Set(editableStrokes.slice(-1)))}>↶</button>
       <button aria-label="Предыдущая пометка" title="Предыдущая пометка" disabled={!navigation?.previous} onClick={navigation?.previous}>❮❮</button>
       <button aria-label="Предыдущий кадр" title="Предыдущий кадр · < / Б" disabled={!back} onClick={() => stepFrame(-1)}>‹</button>
       <span data-ink-frame>Кадр {frame || '…'}</span>

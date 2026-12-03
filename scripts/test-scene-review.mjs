@@ -95,8 +95,39 @@ async function checkComments() {
   await click('[data-comment-shot=sh_10]')
   await waitFrame(2)
   assert.ok(await evaluate("document.querySelector('.montage-comments').getBoundingClientRect().left>=document.querySelector('.review-viewport').getBoundingClientRect().right-1"),'comments beside viewer')
-  await point('.cut-inspector textarea')
+  const card = '.montage-comment-card:has([data-comment-shot=sh_10])'
+  const editor = card+' textarea'
+  if (!await evaluate("!!document.querySelector('.montage-comment-card textarea')")) await click(card+' [aria-label="Редактировать текст"]')
+  await point(editor)
   await debug('Input.insertText',{text:'Проверить край Б, Ю.'})
+  await key('Enter',13)
+  assert.ok(!await evaluate("document.querySelector('.montage-comment-card textarea')"))
+  const ink = '.montage-player:not(.staging) [data-frame-ink]'
+  const count = () => evaluate('document.querySelector('+JSON.stringify(ink)+').querySelectorAll("circle,polyline").length')
+  const original = await count()
+  const center = await coords(ink)
+  const dot = async button => {
+    for (const type of ['mousePressed','mouseReleased']) await debug('Input.dispatchMouseEvent',{type,...center,button,buttons:type==='mouseReleased'?0:button==='right'?2:1,clickCount:1})
+  }
+  await dot('left'); await dot('right')
+  assert.equal(await count(),original,'Enter locks saved ink')
+  await click(card+' [aria-label="Редактировать рисунок"]')
+  assert.ok(!await evaluate("document.querySelector('.montage-comment-card textarea')"))
+  await dot('left'); assert.equal(await count(),original+1)
+  await key('Enter',13)
+  assert.ok(await evaluate("!document.querySelector('.montage-comment-card [aria-label=\"Сохранить пометку\"]')"),'Enter from the viewer finishes edits')
+  await click(card+' [aria-label="Редактировать рисунок"]')
+  await click('.montage-player:not(.staging) [aria-label="Убрать последний штрих"]')
+  await click(card+' [aria-label="Сохранить пометку"]')
+  await click(card+' [aria-label="Редактировать текст"]')
+  await dot('left'); assert.equal(await count(),original,'editing text leaves the strokes locked')
+  await point(editor)
+  await evaluate("document.querySelector('.montage-comment-card textarea').setSelectionRange(999,999)")
+  await debug('Input.dispatchKeyEvent',{type:'keyDown',code:'Enter',key:'Enter',windowsVirtualKeyCode:13,modifiers:8,text:'\r'})
+  await debug('Input.dispatchKeyEvent',{type:'keyUp',code:'Enter',key:'Enter',windowsVirtualKeyCode:13,modifiers:8})
+  assert.ok(await evaluate("document.querySelector('.montage-comment-card textarea').value.endsWith('\\n')"),'Shift+Enter inserts a line')
+  await key('Backspace',8)
+  await key('Enter',13)
   assert.match(await evaluate("document.querySelector('[data-comment-shot=sh_10]').textContent"),/Проверить край Б, Ю\./)
   await click('[data-comment-shot=sh_10]')
   await evaluate("document.querySelector('[data-comment-shot=sh_10]').focus()")
@@ -139,25 +170,49 @@ async function checkComments() {
 async function checkMultipleCuts() {
   const two=path.join(path.dirname(extra),'FOG_0040_comp_v01.mp4')
   fs.copyFileSync(extra,two);importPath=two
-  for (let i=0;i<2;i++) {
+  for (let i=-1;i<2;i++) {
     for (const type of ['mousePressed','mouseReleased']) await debug('Input.dispatchMouseEvent',{type,x:580,y:80,button:'right',clickCount:1})
     await until(()=>evaluate("!!document.querySelector('[data-new-montage]')"),'new montage always available')
     await evaluate("document.querySelector('[data-new-montage]').click()")
     await until(()=>evaluate("!!document.querySelector('[data-import-disk]:enabled')"),'empty cut ready')
     await evaluate("document.querySelector('[data-import-disk]').click()")
     await until(()=>ids().then(s=>s.length===1),'import to independent cut')
+    if (i===-1) {
+      const before=fs.readFileSync(project)
+      await evaluate("document.querySelector('[data-discard-montage]').click()")
+      await until(()=>evaluate("!document.querySelector('[data-scene-review]')"),'discard brand new montage')
+      assert.deepEqual(fs.readFileSync(project),before,'discard leaves disk untouched')
+      continue
+    }
     const name=i?'FOG (2)':'FOG'
     assert.equal(await evaluate("document.querySelector('.review-scene-summary strong').textContent"),name)
+    if (i===1) {
+      await key('KeyS',83,2)
+      await until(()=>JSON.parse(fs.readFileSync(project,'utf8')).sceneEdits.length===3,'manual checkpoint')
+      const before=fs.readFileSync(project)
+      await key('Delete',46)
+      await until(()=>ids().then(s=>!s.length),'remove shot after manual save')
+      await evaluate("document.querySelector('[data-discard-montage]').click()")
+      await until(()=>evaluate("!document.querySelector('[data-scene-review]')"),'discard existing montage')
+      assert.deepEqual(fs.readFileSync(project),before)
+      const keySaved=JSON.parse(before).sceneEdits.find(e=>e.assembly.name===name).scene
+      await evaluate('window.dispatchEvent(new CustomEvent("previewv-review",{detail:{mode:"saved",anchor:'+JSON.stringify(keySaved)+'}}))')
+      await until(()=>ids().then(s=>s.length===1),'reopen restores manually saved shot')
+    }
     if (i===0) {
+      await evaluate("document.querySelector('.scene-review .previewv-titlebar [aria-label=\"Закрыть окно\"]').click()")
+      await until(()=>evaluate("!document.querySelector('dialog[data-scene-review]').open && [...document.querySelectorAll('button')].some(b=>b.textContent.trim()===\"Don\u0027t save\")"),'application close prompt accessible')
+      await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Cancel').click()")
+      await until(()=>evaluate("document.querySelector('dialog[data-scene-review]').open"),'cancel returns to montage')
       // Simulate a failed atomic replacement without touching anything outside the fixture.
       fs.renameSync(project,project+'.previous'); fs.mkdirSync(project)
       try {
-        await evaluate("document.querySelector('[data-scene-review] > header button').click()")
+        await evaluate("document.querySelector('[data-scene-review] > header [aria-label=Закрыть]').click()")
         await until(()=>evaluate("document.querySelector('[data-scene-review] [role=alert]')?.textContent.includes('Не удалось сохранить')"),'failed autosave keeps edit open')
         assert.equal((await ids()).length,1)
       } finally {fs.rmdirSync(project);fs.renameSync(project+'.previous',project)}
     }
-    await evaluate("document.querySelector('[data-scene-review] > header button').click()")
+    await evaluate("document.querySelector('[data-scene-review] > header [aria-label=Закрыть]').click()")
     await until(()=>evaluate("!document.querySelector('[data-scene-review]')"),'close button autosave')
     const saved=JSON.parse(fs.readFileSync(project,'utf8')).sceneEdits
     assert.equal(saved.length,i+2)
@@ -172,6 +227,10 @@ async function checkTimeline() {
   assert.ok(await evaluate("document.querySelector('[data-scene-review]').getBoundingClientRect().width>=innerWidth-1"))
   assert.equal(await evaluate("document.querySelector('.review-edit-actions')"),null)
 
+  assert.ok(await evaluate(`['Свернуть окно','Развернуть или восстановить окно','Закрыть окно'].every(label=>{
+    const b=document.querySelector('.scene-review .previewv-titlebar [aria-label="'+label+'"]'),r=b.getBoundingClientRect()
+    return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===b
+  })`),'window controls are visible and clickable above montage')
   const currentZoom = () => evaluate("Number(document.querySelector('.cut-tools input[type=range]').value)")
   const initial = await currentZoom()
   await debug('Input.dispatchMouseEvent',{type:'mouseWheel',...await coords('.cut-scroll'),deltaX:0,deltaY:-100,modifiers:3})
@@ -288,8 +347,10 @@ async function checkExports() {
   await debug('Input.dispatchMouseEvent',{type:'mouseMoved',x:x+dx,y,buttons:1})
   await debug('Input.dispatchMouseEvent',{type:'mouseReleased',x:x+dx,y,button:'left',clickCount:1})
   await until(()=>evaluate("!!document.querySelector('.cut-mark.range')"),'stretch native marker')
-  await evaluate("document.querySelector('.cut-inspector textarea').select()")
+  await evaluate("document.querySelector('.montage-comment-card:has([data-comment-shot=sh_10]) [aria-label=\"Редактировать текст\"]').click()")
+  await evaluate("document.querySelector('.montage-comment-card textarea').select()")
   await debug('Input.insertText',{text:'Проверить край'})
+  await key('Enter',13)
   const lista=await exportTo('mirada','PreviewV-native-'+path.basename(root)+'.lista')
   const sql=q=>execFileSync('sqlite3',['-readonly',lista,q],{windowsHide:true,encoding:'utf8'}).trim()
   assert.equal(sql('select count(*) from file_order'),'2')
@@ -387,7 +448,7 @@ app.whenReady().then(async()=>{
     await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').title.includes('v10.')"),'Alt up montage')
     await checkTimeline()
     await evaluate("document.querySelector('[data-shot=sh_10]').click()")
-    await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 1'"),'back to first frame')
+    await until(()=>evaluate("document.querySelector('.review-current strong').textContent==='SH_10' && document.querySelector('[data-ink-frame]').textContent==='Кадр 1' && !document.querySelector('.review-viewport video').seeking"),'back to first frame')
     await drawOnSecondFrame()
     await checkComments()
     await moveClip('sh_10','sh_2')
@@ -458,7 +519,7 @@ app.whenReady().then(async()=>{
     await compare('SH_2_comp_v1.mp4')
     assert.equal(await evaluate("document.querySelector('.review-file-pair select')"),null)
     await close()
-    console.log('PASS: right comment list, text and marker navigation across cuts, frame hotkeys, no blank frame during Alt version swaps, autosave/retry, three named montages, fullscreen montage, wheel zoom, cross-shot playhead drag, canvas drag import, disk import, undo/redo, lane drag, Delete, Ctrl+S, independent reopen with shot, zoom and imported file, full scene from one tile, PRM fallback, sequential playback, reorder/remove, F5 scoped refresh, save/reopen, F7 previous/PRM/two explicit tiles, synchronized playback and seek, native wipe gesture')
+    console.log('PASS: Enter locks annotations, independent text and drawing controls, working window close prompt, discard new montage and changes after Ctrl+S, right comment list, text and marker navigation across cuts, frame hotkeys, no blank frame during Alt version swaps, autosave/retry, three named montages, fullscreen montage, wheel zoom, cross-shot playhead drag, canvas drag import, disk import, undo/redo, lane drag, Delete, Ctrl+S, independent reopen with shot, zoom and imported file, full scene from one tile, PRM fallback, sequential playback, reorder/remove, F5 scoped refresh, save/reopen, F7 previous/PRM/two explicit tiles, synchronized playback and seek, native wipe gesture')
     clearTimeout(timeout); app.exit(0)
   }catch(error){console.error(error,await videos().catch(()=>[]),await evaluate("document.querySelector('[data-scene-review]')?.innerText").catch(()=>''));clearTimeout(timeout);app.exit(1)}
 })

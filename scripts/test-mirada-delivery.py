@@ -67,7 +67,7 @@ class Database:
         assert tid == 53
         return self.task_children(42)[0]
 
-    def add_note(self,tid,parent,body):
+    def add_review(self,tid,parent,body):
         assert tid == 53 and parent == 77
         mid=len(self.rows)+1
         row=[None]*16
@@ -95,7 +95,7 @@ class Database:
         mid,gid,digest,tag,size,name,description,flags = args
         assert "attachNew_01" in query and gid==123 and tag==4 and size>0 and not name
         row=[None]*11
-        row[2],row[3],row[5],row[6]=0,gid,digest,tag
+        row[2],row[3],row[5],row[6],row[9]=0,gid,digest,tag,description
         self.attachments[mid].append(row)
 
     def task_set_status(self,tid,status):
@@ -119,6 +119,7 @@ with TemporaryDirectory() as tmp:
     def run(action):
         def upload(store, path, target):
             if db.fail_review: raise RuntimeError("storage offline")
+            assert Path(path).suffix==".lista" and ".mov." in Path(path).name
             with closing(sqlite3.connect(path)) as actual:
                 assert actual.execute("select count(*) from versions").fetchone()[0] == 0
                 assert actual.execute("select task_id,id from files").fetchone() == (53,456)
@@ -152,7 +153,8 @@ with TemporaryDirectory() as tmp:
     assert len(db.rows)==1 and len(db.attachments[1])==1 and db.status==3
     db.fail_review=False
     assert run("send")["sent"] == 1 and len(db.rows)==1 and db.status==7
-    assert "&lt;края&gt;" in db.rows[0][7]
+    assert mark["comment"] not in db.rows[0][7] and "PV-" in db.rows[0][7]
+    db.rows[0][7]=db.rows[0][7].split("<!--")[0]
     assert next(iter(plan(3)["counts"].values()))==1
     assert run("send")["skipped"]==1 and len(db.rows)==1 and db.status==3
     plan(7,True)

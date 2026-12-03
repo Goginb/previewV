@@ -14,7 +14,7 @@ export function validDrawing(value: unknown): value is FrameDrawing {
     (mark.uid === undefined || typeof mark.uid === 'string') &&
     (mark.endFrame === undefined || (Number.isSafeInteger(mark.endFrame) && mark.endFrame >= mark.frame!)) &&
     (mark.comment === undefined || typeof mark.comment === 'string') && (mark.sourcePath === undefined || typeof mark.sourcePath === 'string') &&
-    Array.isArray(mark.strokes) && mark.strokes.length > 0 && mark.strokes.every(stroke =>
+    Array.isArray(mark.strokes) && (mark.strokes.length > 0 || !!mark.comment?.trim()) && mark.strokes.every(stroke =>
       stroke && /^#[a-f0-9]{6}$/i.test(stroke.color) && Array.isArray(stroke.points) && stroke.points.length &&
       stroke.points.every(p => Array.isArray(p) && p.length === 2 && p.every(n => Number.isFinite(n) && n >= 0 && n <= 1)))
 }
@@ -22,5 +22,5 @@ export function validDrawing(value: unknown): value is FrameDrawing {
 export function replaceDrawing(drawings: FrameDrawing[], shot: string, frame: number, strokes: InkStroke[], sourcePath?: string) {
   const previous = drawings.find(mark => mark.shot === shot && mark.frame === frame)
   const rest = drawings.filter(mark => mark.shot !== shot || mark.frame !== frame)
-  return strokes.length ? [...rest, { sourcePath, ...(previous ? previous : {uid:crypto.randomUUID()}), shot, frame, strokes }] : rest
+  return strokes.length || previous?.comment?.trim() ? [...rest, { sourcePath, ...(previous ? previous : {uid:crypto.randomUUID()}), shot, frame, strokes }] : rest
 }

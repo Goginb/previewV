@@ -1,7 +1,6 @@
 """PreviewV native Mirada files and Cerebro delivery through the installed desktop SDK."""
 from contextlib import closing
 import hashlib
-import html
 import json
 import os
 import re
@@ -52,14 +51,16 @@ def write_lista(path, clips, task_id=None, task_path=None, first_id=1, review_pa
             project.insert_ab(file_id, file_id)
             project.query("INSERT INTO file_order(file_id) VALUES (?)", (file_id,))
             w, h = clip["width"], clip["height"]
-            for cid, mark in enumerate(clip["marks"], 1):
+            created = time.time_ns() // 1_000_000
+            for number, mark in enumerate(clip["marks"], 1):
+                cid = created + number if review_path else number
                 frame = mark["frame"] - 1
                 duration = mark.get("endFrame", mark["frame"]) - frame
                 if frame < 0 or frame + duration > item.duration or duration < 1:
                     raise ValueError(clip["name"] + " · диапазон выходит за длину исходника")
-                first = mark["strokes"][0]["points"][0]
+                first = mark["strokes"][0]["points"][0] if mark["strokes"] else (.5, .5)
                 project.query("INSERT INTO comments(file_id,comment_id,number_comment,create_utc,frame,duration,version_id,user_id,mark_x,mark_y,comment) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                              (file_id,cid,cid,int(time.time()*1000),frame,duration,file_id,user,
+                              (file_id,cid,number,created,frame,duration,file_id,user,
                                (first[0]-.5)*w,(.5-first[1])*h,mark.get("comment","")))
                 for n, stroke in enumerate(mark["strokes"],1):
                     project.query("INSERT INTO bitmaps(file_id,comment_id,number_bitmap,type,frame,duration,version_id,pos_x,pos_y,pos_z,width,height,data) VALUES (?,?,?,2,?,?,?,?,?,?,?,?,?)",
@@ -131,9 +132,12 @@ def history(db, tid):
     for row in rows:
         text = row[7] or ""
         keys = set(re.findall(r"\bPV-[a-f0-9]{24}\b",text))
-        if not keys:
+        if not keys and "PreviewV" not in text:
             continue
         attachments = [a for a in db.message_attachments(row[1]) if not a[2]]
+        for a in attachments:
+            if a[6] == dbtypes.ATTACHMENT_TAG_REVIEW:
+                keys.update(re.findall(r"\bPV-[a-f0-9]{24}\b", a[9] or ""))
         reviewed = {a[3] for a in attachments if a[6] == dbtypes.ATTACHMENT_TAG_REVIEW and a[5]}
         attached = any(a[6] == dbtypes.ATTACHMENT_TAG_FILE and
                        (str(a[8]).lower().endswith(".lista") or
@@ -165,7 +169,7 @@ def make_review_movie(clip, directory, ffmpeg):
     return movie, thumbnails
 
 
-def upload_review(db, message, group_id, path):
+def upload_review(db, message, group_id, path, marker_ids):
     from pycerebro.cargador import Cargador
     from pycerebro.cclib import hash64_16
     rows = db.z_execute(True, 'select "listMessageUploadStores_json"(?::bigint,0)', message)
@@ -185,7 +189,7 @@ def upload_review(db, message, group_id, path):
                 continue
             if digest:
                 db.z_execute(False, 'select "attachNew_01"(?::bigint,?::integer,?,?::integer,?::bigint,?,?,?::integer)',
-                             message, group_id, digest, dbtypes.ATTACHMENT_TAG_REVIEW, path.stat().st_size, "", "", 0)
+                             message, group_id, digest, dbtypes.ATTACHMENT_TAG_REVIEW, path.stat().st_size, "", " ".join(sorted(marker_ids)), 0)
                 return
     raise ValueError("Хранилище Cerebro не подтвердило загрузку рецензии.") from last_error
 
@@ -195,17 +199,15 @@ def attach_movie_review(db, message, movie, thumbs, clip, tid, url, directory):
         return [a for a in db.message_attachments(message) if not a[2]]
     primary = next((a for a in parts() if a[6] == dbtypes.ATTACHMENT_TAG_FILE and a[8] == movie.name), None)
     if not primary:
-        gid = db.add_attachment(message, None, str(movie), thumbs, "Mirada", False)
+        gid = db.add_attachment(message, None, str(movie), thumbs, f"{clip['frames']} frames {clip['fps']:g} fps", False)
         primary = next((a for a in parts() if a[3] == gid and a[6] == dbtypes.ATTACHMENT_TAG_FILE), None)
     if not primary or not primary[5]:
         raise ValueError("Не удалось подтвердить вложение MOV. Повторите отправку.")
-    # Mirada uses the source artist attachment ID for file_id and version_id when reviewing an existing upload.
-    source = next((a for a in db.task_attachments(tid) if not a[2] and a[1] != message and
-                   a[6] == dbtypes.ATTACHMENT_TAG_FILE and a[5] == primary[5] and a[8] == movie.name), primary)
-    review = directory / "review"
+    # The Cerebro client resolves this Cargador filename when importing its tag-4 attachment.
+    review = directory / (movie.name + "." + str(time.time_ns()) + ".lista")
     write_lista(directory / "session.lista", [dict(clip,path=str(movie))], tid, url,
-                first_id=source[10], review_path=review, author=db.current_user())
-    upload_review(db, message, primary[3], review)
+                first_id=primary[10], review_path=review, author=db.current_user())
+    upload_review(db, message, primary[3], review, [marker_key(mark,clip['path']) for mark in clip['marks']])
     if not any(a[3] == primary[3] and a[6] == dbtypes.ATTACHMENT_TAG_REVIEW and a[5] for a in parts()):
         raise ValueError("Не удалось подтвердить рецензию Mirada. Повторите отправку.")
 
@@ -265,7 +267,7 @@ def deliver(db, request, group):
     status = selection.get("status")
     if status is not None and status != current and status not in choices:
         raise ValueError("Переход на выбранный статус больше недоступен.")
-    clips, lines, included = [], [], set()
+    clips, included = [], set()
     for clip in group["clips"]:
         marks = []
         for mark in clip["marks"]:
@@ -274,11 +276,6 @@ def deliver(db, request, group):
                 continue
             marks.append(mark)
             included.add(key)
-            frame = str(mark["frame"])
-            if mark.get("endFrame",mark["frame"]) != mark["frame"]:
-                frame += "–" + str(mark["endFrame"])
-            lines.append("<p><b>"+html.escape(Path(clip["path"]).name)+" · "+frame+"</b><br>"+
-                         html.escape(mark.get("comment","")).replace("\n","<br>")+" <small>["+key+"]</small></p>")
         if marks:
             clips.append(dict(clip, marks=marks))
     if clips:
@@ -286,7 +283,7 @@ def deliver(db, request, group):
             if len(clips) != 1:
                 raise ValueError("Каждой версии шота нужна отдельная рецензия.")
             movie, thumbs = make_review_movie(clips[0], Path(tmp), request["ffmpeg"])
-            body = "<p>PreviewV</p>"+"".join(lines)
+            body = "<p>PreviewV · Рецензия Mirada</p><!-- " + " ".join(sorted(included)) + " -->"
             msg = pending.get((frozenset(included),body))
             if not msg:
                 # Reply to the artist's upload when the annotated source is present in this subtask.
@@ -295,7 +292,7 @@ def deliver(db, request, group):
                 parent = next((a[1] for a in reversed(db.task_attachments(tid)) if not a[2] and a[1]
                                and a[1] not in generated and a[6] in (dbtypes.ATTACHMENT_TAG_FILE, dbtypes.ATTACHMENT_TAG_LINK)
                                and Path(str(a[8]).replace(chr(92), "/")).name.casefold() == source_name), None)
-                msg = db.add_note(tid, parent or (rows[-1][1] if rows else None), body)
+                msg = db.add_review(tid, parent or (rows[-1][1] if rows else None), body)
             if not msg:
                 raise ValueError("Cerebro не подтвердил создание сообщения.")
             attach_movie_review(db, msg, movie, thumbs, clips[0], tid, url, Path(tmp))

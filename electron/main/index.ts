@@ -1861,7 +1861,8 @@ app.whenReady().then(() => {
   ipcMain.handle('window:toggle-maximize', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win || win.isDestroyed()) return
-    if (win.isMaximized()) win.unmaximize()
+    if (win.isFullScreen()) applyCanvasFullscreen(win,false)
+    else if (win.isMaximized()) win.unmaximize()
     else win.maximize()
   })
 

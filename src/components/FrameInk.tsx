@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react'
 import { inkWidth, type InkPoint, type InkStroke } from '../utils/sceneDrawings'
 
 interface Props {
-  width: number; height: number; strokes: InkStroke[]; color: string
+  width: number; height: number; strokes: InkStroke[]; editableStrokes: InkStroke[]; canDraw: boolean; color: string
   onPause: () => void; onAdd: (stroke: InkStroke) => void
   onErase: (strokes: Set<InkStroke>) => void; onScrub: (frames: number) => void
 }
@@ -16,7 +16,7 @@ function nearStroke(p: InkPoint, stroke: InkStroke, w:number, h:number, radius:n
     return Math.hypot(x-dx*t,y-dy*t)<=radius
   })
 }
-export function FrameInk({ width, height, strokes, color, onPause, onAdd, onErase, onScrub }: Props) {
+export function FrameInk({ width, height, strokes, editableStrokes, canDraw, color, onPause, onAdd, onErase, onScrub }: Props) {
   const gesture=useRef<Gesture | null>(null)
   const [, redraw]=useState(0)
   function point(e:React.PointerEvent<SVGSVGElement>): InkPoint | null {
@@ -38,7 +38,7 @@ export function FrameInk({ width, height, strokes, color, onPause, onAdd, onEras
       const steps=Math.max(1,Math.ceil(Math.hypot((last[0]-pos[0])*width,(last[1]-pos[1])*height)/radius))
       for(let i=1;i<=steps;i++) {
         const sample:InkPoint=[last[0]+(pos[0]-last[0])*i/steps,last[1]+(pos[1]-last[1])*i/steps]
-        for (const stroke of strokes) if (!g.erased.has(stroke) && nearStroke(sample,stroke,width,height,radius)) g.erased.add(stroke)
+        for (const stroke of editableStrokes) if (!g.erased.has(stroke) && nearStroke(sample,stroke,width,height,radius)) g.erased.add(stroke)
       }
     }
     if (!g.points.length || g.points.at(-1)![0]!==pos[0] || g.points.at(-1)![1]!==pos[1]) g.points.push(pos)
@@ -47,19 +47,19 @@ export function FrameInk({ width, height, strokes, color, onPause, onAdd, onEras
   const g=gesture.current
   const visible=strokes.filter(s=>!g?.erased.has(s))
   if (g?.button===0 && g.points.length) visible.push({color,points:g.points})
-  return <svg data-frame-ink className="review-ink" viewBox={'0 0 '+width+' '+height}
+  return <svg data-frame-ink tabIndex={-1} className="review-ink" style={{cursor:canDraw ? undefined : 'default'}} viewBox={'0 0 '+width+' '+height}
     onContextMenu={e=>e.preventDefault()} onPointerDown={e=>{
       const p=point(e)
-      if (gesture.current || e.button>2 || !p || p.some(v=>v<0 || v>1)) return
-      e.preventDefault();onPause();e.currentTarget.setPointerCapture(e.pointerId)
+      if ((e.button!==1 && !canDraw) || gesture.current || e.button>2 || !p || p.some(v=>v<0 || v>1)) return
+      e.preventDefault();e.currentTarget.focus({preventScroll:true});onPause();e.currentTarget.setPointerCapture(e.pointerId)
       gesture.current={id:e.pointerId,button:e.button,points:[],erased:new Set(),x:e.clientX}
       move(e)
     }} onPointerMove={move} onPointerUp={e=>{
       const g=gesture.current
       if (!g || g.id!==e.pointerId) return
       move(e);gesture.current=null
-      if (g.button===0 && g.points.length) onAdd({color,points:g.points})
-      if (g.button===2 && g.erased.size) onErase(g.erased)
+      if (canDraw && g.button===0 && g.points.length) onAdd({color,points:g.points})
+      if (canDraw && g.button===2 && g.erased.size) onErase(g.erased)
       redraw(v=>v+1)
     }} onLostPointerCapture={e=>{
       // Capture can transfer from the nested SVG to the interactive outer SVG.
