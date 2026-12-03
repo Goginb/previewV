@@ -6,6 +6,7 @@ import type { ImageItem, VideoItem } from '../types'
 import { isTypingTarget } from '../utils/keyboard'
 import { mediaUrlToLocalPath } from '../utils/projectSerializer'
 import { orderedShots, type SceneAssembly, type SceneEdit } from '../utils/sceneReview'
+import { replaceDrawing, type ExportKind } from '../utils/sceneDrawings'
 import { diskSource, ReviewPlayer, type ReviewSource } from './ReviewPlayer'
 import './sceneReview.css'
 
@@ -59,6 +60,11 @@ function MontagePanel({ source }: { source: string }) {
   const [playing, setPlaying] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(true)
+  const [showInk, setShowInk] = useState(true)
+  const [jump, setJump] = useState<{shot: string; frame: number}>()
+  const [exportStatus, setExportStatus] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const exportId = useRef('')
   const busyRef = useRef(false)
   const mounted = useRef(false)
   const edits = useCanvasStore(s => s.sceneEdits)
@@ -92,9 +98,37 @@ function MontagePanel({ source }: { source: string }) {
     window.addEventListener('keydown', onKey, true)
     return () => { mounted.current = false; window.removeEventListener('keydown', onKey, true) }
   }, [refresh])
+  useEffect(() => {
+    const progress = (event: Event) => {
+      const { id, label } = (event as CustomEvent).detail
+      if (id === exportId.current) setExportStatus(label)
+    }
+    window.addEventListener('review-export-progress', progress)
+    return () => {
+      window.removeEventListener('review-export-progress', progress)
+      if (exportId.current) window.electronAPI!.projectAPI.cancelSceneExport(exportId.current)
+      exportId.current = ''
+    }
+  }, [])
+  async function exportScene(kind: ExportKind) {
+    if (!scene || !shots.length || exportId.current) return
+    const id = crypto.randomUUID()
+    exportId.current = id
+    setPlaying(false); setExporting(true); setExportStatus('Выберите файл…')
+    try {
+      const path = await window.electronAPI!.projectAPI.exportScene(kind, {
+        scene: scene.name, shots, drawings: showInk ? edit?.drawings ?? [] : []
+      }, id)
+      if (exportId.current === id) setExportStatus(path ? 'Сохранено · ' + path : 'Экспорт отменён')
+    } catch (err) {
+      if (exportId.current === id) setExportStatus(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (exportId.current === id) { exportId.current = ''; setExporting(false) }
+    }
+  }
   function changeOrder(order: string[], hiddenIds: string[]) {
     if (!sceneKey) return
-    const next: SceneEdit = { scene: sceneKey, order, hidden: hiddenIds }
+    const next: SceneEdit = { ...edit, scene: sceneKey, order, hidden: hiddenIds }
     saveEdit(next)
   }
   function move(id: string, to: string) {
@@ -113,7 +147,12 @@ function MontagePanel({ source }: { source: string }) {
     </div>
     {active && <>
       <div className="review-current"><strong>{active.name}</strong><span title={active.path}>{diskSource(active.path).name}</span></div>
-      <ReviewPlayer key={active.path} a={diskSource(active.path)} playing={playing} onPlaying={setPlaying} onEnd={() => {
+      <ReviewPlayer key={active.path} a={diskSource(active.path)} ink={{
+        visible: showInk, marks: edit?.drawings?.filter(mark => mark.shot === active.id) ?? [],
+        jump: jump?.shot === active.id ? jump : undefined, show: () => setShowInk(true),
+        change: (frame, strokes) => { if (sceneKey) saveEdit({ scene: sceneKey, order: [], hidden: [], ...edit,
+          drawings: replaceDrawing(edit?.drawings ?? [], active.id, frame, strokes) }) }
+      }} playing={playing} onPlaying={setPlaying} onEnd={() => {
         const next = shots[index + 1]
         if (next) setActiveId(next.id)
         else setPlaying(false)
@@ -135,6 +174,26 @@ function MontagePanel({ source }: { source: string }) {
         <button type="button" disabled={index + 1 === shots.length} onClick={() => move(active.id, shots[index + 1].id)}>Правее →</button>
         <button type="button" onClick={() => { setPlaying(false); changeOrder(shots.map(s => s.id).filter(id => id !== active.id), [...hidden, active.id]) }}>Убрать из монтажа</button>
       </div>}
+      <section className="review-drawing-track" aria-label="Дорожка рисунков">
+        <div className="review-track-heading"><h3>Рисунки</h3>
+          <label><input type="checkbox" checked={showInk} onChange={e => setShowInk(e.target.checked)} /> Показывать и включать в экспорт</label>
+        </div>
+        <div className="review-markers">
+          {shots.flatMap(shot => (edit?.drawings ?? []).filter(mark => mark.shot === shot.id).sort((a,b) => a.frame-b.frame).map(mark =>
+            <span className="review-marker" key={shot.id + '/' + mark.frame}><button data-mark={shot.id} onClick={() => {
+              setPlaying(false); setActiveId(shot.id); setShowInk(true); setJump({shot: shot.id, frame: mark.frame})
+            }}>{shot.name} · кадр {mark.frame}</button>
+            <button aria-label={'Удалить рисунок · ' + shot.name + ' · кадр ' + mark.frame} onClick={() => {
+              if (edit) saveEdit({...edit, drawings: replaceDrawing(edit.drawings ?? [], shot.id, mark.frame, [])})
+            }}>×</button></span>))}
+        </div>
+      </section>
+      <div className="review-export-tools">
+        <button data-export="pdf" disabled={busy || exporting || !shots.length} onClick={() => void exportScene('pdf')}>Раскадровка PDF…</button>
+        <button data-export="mirada" disabled={busy || exporting || !shots.length} onClick={() => void exportScene('mirada')}>Открыть в Mirada…</button>
+        {exporting && <button onClick={() => window.electronAPI!.projectAPI.cancelSceneExport(exportId.current)}>Отмена</button>}
+        <output>{exportStatus}</output>
+      </div>
       {hidden.size > 0 && <label className="review-add-shot">Вернуть шот
         <select value="" onChange={e => { const id = e.target.value; if (id) changeOrder([...shots.map(s => s.id), id], [...hidden].filter(n => n !== id)) }}>
           <option value="">Выбрать…</option>

@@ -1,3 +1,5 @@
+import { validDrawing, type FrameDrawing } from './sceneDrawings'
+
 export interface SceneShot {
   id: string
   name: string
@@ -15,13 +17,15 @@ export interface SceneEdit {
   scene: string
   order: string[]
   hidden: string[]
+  drawings?: FrameDrawing[]
 }
 
 export function readSceneEdits(raw: unknown): SceneEdit[] {
   if (!Array.isArray(raw)) return []
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(v => typeof v === 'string')
   return raw.filter((edit): edit is SceneEdit => !!edit && typeof edit.scene === 'string' &&
-    strings(edit.order) && strings(edit.hidden))
+    strings(edit.order) && strings(edit.hidden)).map(edit => ({ scene: edit.scene, order: edit.order, hidden: edit.hidden,
+      ...(Array.isArray(edit.drawings) ? { drawings: edit.drawings.filter(validDrawing) } : {}) }))
 }
 
 export function orderedShots(shots: SceneShot[], edit?: SceneEdit): SceneShot[] {

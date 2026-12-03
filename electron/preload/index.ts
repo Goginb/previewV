@@ -1,3 +1,4 @@
+import type { SceneExport, ExportKind } from '../../src/utils/sceneDrawings'
 import type { PrmProjectScanOptions } from '../../src/utils/studioImportPath'
 import type { PrmProjectBriefRequest } from '../../src/utils/cerebroBrief'
 import { clipboard, contextBridge, ipcRenderer } from 'electron'
@@ -57,6 +58,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     duplicateMediaImportDialog: (payload: { count: number }) =>
       ipcRenderer.invoke('duplicate-media-import-dialog', payload),
     getStudioImportLayout: (year: string, project: string, kind?: 'prm' | 'dailies') => ipcRenderer.invoke('studio:get-import-layout', { year, project, kind }),
+    exportScene: (kind: ExportKind, scene: SceneExport, id: string) => ipcRenderer.invoke('review:export', kind, scene, id),
+    cancelSceneExport: (id: string) => ipcRenderer.send('review:cancel-export', id),
     assembleScene: (source: string, priorities: string[]) => ipcRenderer.invoke('review:assemble-scene', source, priorities),
     comparisonSources: (source: string) => ipcRenderer.invoke('review:comparison-sources', source),
     scanMediaVersions: (paths: string[]) => ipcRenderer.invoke('media:scan-versions', paths),
@@ -139,6 +142,7 @@ ipcRenderer.on(
   },
 )
 
+ipcRenderer.on('review:export-progress', (_event, detail) => window.dispatchEvent(new CustomEvent('review-export-progress', {detail})))
 ipcRenderer.on('video-inspection-progress', (_event, payload: VideoInspectionProgress) => {
   window.dispatchEvent(new CustomEvent('video-inspection-progress', { detail: payload }))
 })

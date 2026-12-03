@@ -44,4 +44,15 @@
 .review-scan-state { flex: 1; }
 .review-edit-actions { flex-wrap: wrap; }
 .review-add-shot { margin-top: 12px; }
+.review-ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.review-ink-tools, .review-markers, .review-export-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.review-ink-tools button[aria-pressed=true] { border-color: #4fbea9; }
+.review-ink-tools input[type=color] { width: 26px; height: 24px; cursor: pointer; }
+.review-drawing-track { border-block: 1px solid var(--menu-border); padding: 10px 0; margin: 14px 0; }
+.review-markers { max-height: 16vh; overflow: auto; }
+.review-marker { display: inline-flex; }
+.review-marker button:first-child { border-radius: 5px 0 0 5px; }
+.review-marker button:last-child { border-radius: 0 5px 5px 0; border-left: 0; padding-inline: 7px; }
+.review-markers:empty { display: none; }
+.review-export-tools output { overflow-wrap: anywhere; }
 .review-status { margin: 18px 0; }

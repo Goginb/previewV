@@ -1,4 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { FrameInk } from './FrameInk'
+import { useVideoFrameInfo } from '../hooks/useVideoFrameInfo'
+import { localPathToMediaUrl } from '../utils/projectSerializer'
+import { frameAtTime, timeForFrame } from '../utils/videoFrames'
+import type { FrameDrawing, InkStroke } from '../utils/sceneDrawings'
 import { useCanvasStore } from '../store/canvasStore'
 import { isVideoFilePath } from '../utils/mediaFileExtensions'
 
@@ -42,15 +47,22 @@ interface PlayerProps {
   playing: boolean
   onPlaying: (value: boolean) => void
   onEnd: () => void
+  ink?: { visible: boolean; marks: FrameDrawing[]; jump?: { frame: number }; change: (frame: number, strokes: InkStroke[]) => void; show: () => void }
 }
 
-export function ReviewPlayer({ a, b, playing, onPlaying, onEnd }: PlayerProps) {
+export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerProps) {
   const primary = useReviewUrl(a)
   const secondary = useReviewUrl(b)
   const left = useRef<HTMLVideoElement | null>(null)
   const right = useRef<HTMLVideoElement | null>(null)
   const [ready, setReady] = useState({ a: false, b: false })
   const [time, setTime] = useState(0)
+  const [pen, setPen] = useState(false)
+  const [color, setColor] = useState('#ff4040')
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const info = useVideoFrameInfo(a.path ? localPathToMediaUrl(a.path) : '', !!ink && a.type === 'video')
+  const frame = a.type === 'image' ? 1 : info ? frameAtTime(time, info) : 0
+  const strokes = ink?.marks.find(mark => mark.frame === frame)?.strokes ?? []
   const [wipe, setWipe] = useState(50)
   const [error, setError] = useState('')
   const duration = Math.min(...[left.current?.duration, right.current?.duration].filter((v): v is number => !!v && Number.isFinite(v)))
@@ -77,6 +89,10 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd }: PlayerProps) {
     setTime(target)
   }
   useEffect(() => {
+    if (!loaded || !ink?.jump || !frame || (a.type === 'video' && !info)) return
+    if (!info || ink.jump.frame <= info.frameCount) seek(info ? timeForFrame(ink.jump.frame, info) : 0)
+  }, [loaded, ink?.jump, info, a.type])
+  useEffect(() => {
     if (!playing || !loaded || failed) return
     const videos = [left.current, right.current].filter((v): v is HTMLVideoElement => !!v)
     const master = videos[0]
@@ -101,7 +117,13 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd }: PlayerProps) {
 
   const layer = (media: ReviewSource, src: string, side: 'a' | 'b') => {
     if (!src) return null
-    const mark = () => setReady(prev => prev[side] ? prev : { ...prev, [side]: true })
+    const mark = (e: React.SyntheticEvent<HTMLVideoElement | HTMLImageElement>) => {
+      if (side === 'a' && ink) {
+        const el = e.currentTarget
+        setSize(el instanceof HTMLVideoElement ? { width: el.videoWidth, height: el.videoHeight } : { width: el.naturalWidth, height: el.naturalHeight })
+      }
+      setReady(prev => prev[side] ? prev : { ...prev, [side]: true })
+    }
     const fail = () => { setError('Не удалось открыть ' + media.name); onPlaying(false) }
     return media.type === 'video'
       ? <video ref={side === 'a' ? left : right} src={src} muted={side === 'b' && a.type === 'video'} playsInline preload="auto"
@@ -111,6 +133,8 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd }: PlayerProps) {
   return <>
     <div className="review-viewport">
       {layer(a, primary.url, 'a')}
+      {ink?.visible && loaded && size.width > 0 && frame > 0 && <FrameInk key={frame} {...size} strokes={strokes} color={color} editing={pen && !playing}
+        onAdd={stroke => ink.change(frame, [...strokes, stroke])} />}
       {b && <>
         <div className="review-wipe-layer" style={{ clipPath: 'inset(0 0 0 ' + wipe + '%)' }}>{layer(b, secondary.url, 'b')}</div>
         <div className="review-wipe-line" style={{ left: wipe + '%' }}><span>↔</span></div>
@@ -119,6 +143,17 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd }: PlayerProps) {
       </>}
       {(failed || !loaded) && <div className="review-overlay-status" role="status">{failed || 'Загрузка…'}</div>}
     </div>
+    {ink && <div className="review-ink-tools">
+      <button aria-pressed={pen && !playing && ink.visible} disabled={!loaded || !frame} onClick={() => {
+        const enable = !pen || playing || !ink.visible
+        setPen(enable); if (enable) { ink.show(); onPlaying(false) }
+      }}>Кисть</button>
+      <input type="color" aria-label="Цвет кисти" value={color} onChange={e => setColor(e.target.value)} />
+      <button disabled={!strokes.length || playing} onClick={() => ink.change(frame, strokes.slice(0,-1))}>Убрать штрих</button>
+      <button aria-label="Предыдущий кадр" disabled={playing || !info || frame <= 1} onClick={() => info && seek(timeForFrame(frame - 1, info))}>‹</button>
+      <span data-ink-frame>Кадр {frame || '…'}</span>
+      <button aria-label="Следующий кадр" disabled={playing || !info || frame >= info.frameCount} onClick={() => info && seek(timeForFrame(frame + 1, info))}>›</button>
+    </div>}
     <div className="review-transport">
       <button type="button" disabled={!loaded || !!failed} aria-label={playing ? 'Пауза' : 'Воспроизвести'} onClick={() => onPlaying(!playing)}>{playing ? '❚❚' : '▶'}</button>
       <input aria-label="Позиция просмотра" type="range" min="0" max={end} step="0.001" value={time} disabled={!loaded} onChange={e => seek(Number(e.target.value))} />

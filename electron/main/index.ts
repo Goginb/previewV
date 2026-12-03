@@ -32,6 +32,7 @@ import {
 } from '../../src/utils/projectSerializer'
 import type { CanvasItem, ImageItem } from '../../src/types'
 import type { DeserializedProject, ProjectFile } from '../../src/types/project'
+import { installSceneExport } from './sceneExport'
 import { assembleScene, comparisonSources } from './sceneReview'
 import { scanMediaVersions } from './mediaVersionScanner'
 import { scanDailiesFolder, getDailiesYears, getDailiesProjects, getDailiesScenes } from './dailiesScanner'
@@ -2110,6 +2111,7 @@ app.whenReady().then(() => {
     return await scanPrmFolder(payload)
   })
 
+  installSceneExport({ getFfmpegPath, getFfprobePath, getVideoFrameInfo, resolveImageSourceFromPath })
   ipcMain.handle('review:assemble-scene', (_event, source: string, priorities: string[]) => assembleScene(source, priorities))
   ipcMain.handle('review:comparison-sources', (_event, source: string) => comparisonSources(source))
   ipcMain.handle('media:scan-versions', (_event, paths: unknown) => {

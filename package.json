@@ -1,6 +1,6 @@
 {
   "name": "previewv",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Infinite canvas video reference board",
   "type": "module",
   "main": "out/main/index.js",

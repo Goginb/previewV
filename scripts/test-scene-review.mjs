@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, dialog } from 'electron'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -11,11 +11,11 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'previewv-scene-review-'))
 const scene = path.join(root, '2026', 'Film', 'episodes', 'SH')
 app.setPath('userData', path.join(root, 'profile'))
-function clip(relative, color) {
+function clip(relative, color, sound = false, rate = 24) {
   const file = path.join(scene, relative)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   execFileSync(ffmpeg, ['-hide_banner','-loglevel','error','-f','lavfi','-i',
-    'color=c=' + color + ':s=160x90:r=24','-frames:v','30','-pix_fmt','yuv420p',file], { windowsHide: true })
+    'color=c=' + color + ':s=160x90:r='+rate,...(sound ? ['-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-c:a','aac'] : []),'-t',String(30/rate),'-pix_fmt','yuv420p',file], { windowsHide: true })
   return file
 }
 clip('_dailies/SH_10/SH_10_comp_v2.mp4','red')
@@ -29,9 +29,13 @@ fs.writeFileSync(project,JSON.stringify({version: 2, items: baseline, viewport: 
 process.argv.push(project)
 let win
 app.on('browser-window-created', (_,w) => {
+  if (win) return
   win=w; w.hide(); w.show=()=>{}; w.focus=()=>{}
   w.webContents.setBackgroundThrottling(false); w.webContents.debugger.attach('1.3')
 })
+const nativeExport = process.argv.includes('--native-export')
+let outputFile
+if (nativeExport) dialog.showSaveDialog = async () => ({canceled:false, filePath:outputFile})
 const packaged = process.argv.includes('--packaged')
 if (packaged) Object.defineProperty(process,'resourcesPath',{ value:path.join(repo,'release/win-unpacked/resources') })
 await import(pathToFileURL(path.join(repo,packaged?'release/win-unpacked/resources/app.asar/out/main/index.js':'out/main/index.js')).href)
@@ -70,6 +74,69 @@ async function openScene() {
   await evaluate("document.querySelector('[data-review-action=scene]').click()")
   await until(()=>ids().then(i=>i.length>0),'scene assembled')
 }
+async function drawOnSecondFrame() {
+  await until(()=>evaluate("!document.querySelector('[aria-label=\"Следующий кадр\"]')?.disabled && !!document.querySelector('[data-frame-ink]')"),'frame metadata')
+  await evaluate("document.querySelector('[aria-label=\"Следующий кадр\"]').click()")
+  await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 2'"),'frame 2')
+  await evaluate("document.querySelector('.review-ink-tools button').click()")
+  const points=await evaluate("(()=>{const s=document.querySelector('[data-frame-ink]'),v=s.viewBox.baseVal;return [.3,.7].map(x=>{const p=new DOMPoint(x*v.width,.5*v.height).matrixTransform(s.getScreenCTM());return {x:p.x,y:p.y}})})()")
+  await debug('Input.dispatchMouseEvent',{type:'mousePressed',...points[0],button:'left',buttons:1,clickCount:1})
+  await debug('Input.dispatchMouseEvent',{type:'mouseMoved',...points[1],buttons:1})
+  await debug('Input.dispatchMouseEvent',{type:'mouseReleased',...points[1],button:'left',clickCount:1})
+  await until(()=>evaluate("!!document.querySelector('[data-mark=sh_10]') && !!document.querySelector('[data-frame-ink] polyline')"),'ink stored in track')
+  await evaluate("document.querySelector('[aria-label=\"Следующий кадр\"]').click()")
+  await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 3' && !document.querySelector('[data-frame-ink] polyline')"),'unmarked adjacent frame')
+}
+async function exportTo(kind, filename) {
+  outputFile=path.join(root,filename)
+  await evaluate('document.querySelector('+JSON.stringify('[data-export='+kind+']')+').click()')
+  await until(()=>evaluate("!document.querySelector('[data-export=pdf]').disabled"),'export finished')
+  const message=await evaluate("document.querySelector('.review-export-tools output').textContent")
+  assert.ok(fs.existsSync(outputFile),message)
+  return outputFile
+}
+async function checkExports() {
+  const pdf=await exportTo('pdf','раскадровка.pdf')
+  const info=execFileSync('pdfinfo',[pdf],{windowsHide:true,encoding:'utf8'})
+  assert.match(info,/Pages:\s+1/)
+  const raster=path.join(root,'page')
+  execFileSync('pdftoppm',['-f','1','-l','1','-singlefile','-scale-to','1120','-png',pdf,raster],{windowsHide:true})
+  const redPixels=file=>{
+    const rgb=execFileSync(ffmpeg,['-v','error','-i',file,'-f','rawvideo','-pix_fmt','rgb24','-frames:v','1','pipe:1'],{maxBuffer:6000000,windowsHide:true})
+    let n=0;for(let j=0;j<rgb.length;j+=3) if(rgb[j]>200 && rgb[j+1]<115 && rgb[j+2]<125) n++
+    return n
+  }
+  assert.ok(redPixels(raster+'.png')>90,'red ink visible in printed PDF image')
+  const movie=await exportTo('mirada','PreviewV-test-'+path.basename(root)+'.mp4')
+  const pixels=execFileSync(ffmpeg,['-v','error','-i',movie,'-vf','crop=2:2:640:360','-pix_fmt','rgb24','-f','rawvideo','-frames:v','3','pipe:1'],{windowsHide:true})
+  assert.equal(pixels.length,36)
+  const rgb=n=>[...pixels.subarray(n*12,n*12+3)]
+  assert.ok(rgb(0)[2]>180 && rgb(2)[2]>180 && rgb(1)[2]<125 && rgb(1)[0]>190,'movie ink only on frame 2: '+[rgb(0),rgb(1),rgb(2)].join('/'))
+  const probe=path.join(repo,'node_modules/ffprobe-static/bin/win32/x64/ffprobe.exe')
+  const media=JSON.parse(execFileSync(probe,['-v','error','-show_streams','-of','json',movie],{windowsHide:true}))
+  assert.equal(Number(media.streams.find(s=>s.codec_type==='video').nb_frames),60)
+  assert.ok(media.streams.some(s=>s.codec_type==='audio'))
+  const audio=execFileSync(ffmpeg,['-v','error','-i',movie,'-map','0:a:0','-ac','1','-ar','8000','-f','s16le','pipe:1'],{windowsHide:true})
+  const peak = start => {let v=0;for(let j=start;j<start+1600;j+=2) v=Math.max(v,Math.abs(audio.readInt16LE(j)));return v}
+  assert.ok(peak(4800)>500 && peak(26000)<100,'original audio and silence follow shot order')
+  await evaluate("document.querySelector('.review-drawing-track input').click()")
+  const clean=await exportTo('pdf','чистая.pdf')
+  execFileSync('pdftoppm',['-singlefile','-scale-to','1120','-png',clean,raster],{windowsHide:true})
+  assert.equal(redPixels(raster+'.png'),0,'hidden track excluded from export')
+  // A damaged source and a user cancellation must preserve an existing export.
+  const guard = path.join(root,'existing.pdf'), previous = Buffer.from('previous export')
+  fs.writeFileSync(guard,previous)
+  outputFile=guard
+  const request = {scene:'Тест',shots:[{id:'one',name:'Шот',kind:'daily',path:a}],drawings:[]}
+  const cancelled = await evaluate('(async()=>{const api=window.electronAPI.projectAPI, id=crypto.randomUUID();window.addEventListener("review-export-progress",()=>api.cancelSceneExport(id),{once:true});return await api.exportScene("pdf",'+JSON.stringify(request)+',id)})()')
+  assert.equal(cancelled,null)
+  assert.deepEqual(fs.readFileSync(guard),previous)
+  request.shots[0].path=path.join(root,'missing.mp4')
+  await assert.rejects(evaluate('window.electronAPI.projectAPI.exportScene("pdf",'+JSON.stringify(request)+',crypto.randomUUID())'))
+  assert.deepEqual(fs.readFileSync(guard),previous)
+  assert.ok(!fs.readdirSync(root).some(f=>f.startsWith('.previewv-')),'partial export cleaned up')
+  console.log('PASS: storyboard PDF and clean PDF rasterized, annotated MP4 frame accuracy, cut order, audio and silence; Mirada launched with '+movie)
+}
 async function compare(expected) {
   await key('F7',118)
   await until(()=>videos().then(v=>v.length===2&&v.every(i=>i.ready>=2)&&v[1].path.includes(expected)), 'F7: '+expected)
@@ -88,13 +155,14 @@ app.whenReady().then(async()=>{
     await until(()=>evaluate("!!document.querySelector('[aria-label=Воспроизвести]')"),'sequence ends')
     await evaluate("document.querySelector('[data-shot=sh_10]').click()")
     await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').getAttribute('aria-pressed')==='true'"),'select clip to reorder')
+    await drawOnSecondFrame()
     await evaluate("document.querySelector('.review-edit-actions button').click()")
     await until(()=>ids().then(s=>s[0]==='sh_10'),'reorder')
     await evaluate("document.querySelector('[data-shot=sh_2]').click()")
     await evaluate("document.querySelector('.review-edit-actions button:last-child').click()")
     assert.deepEqual(await ids(),['sh_10','sh_12'])
     clip('_dailies/SH_12/SH_12_comp_v4.mp4','yellow')
-    clip('_dailies/SH_10/SH_10_comp_v11.mp4','magenta')
+    clip('_dailies/SH_10/SH_10_comp_v11.mp4','magenta',true,25)
     await key('F5',116)
     await until(()=>evaluate("document.querySelector('[data-shot=sh_12]').textContent.includes('Дейлик') && document.querySelector('[data-shot=sh_10]').title.includes('v11')"),'F5 upgrade')
     assert.deepEqual(await ids(),['sh_10','sh_12'])
@@ -109,6 +177,10 @@ app.whenReady().then(async()=>{
     await until(()=>evaluate("!!document.querySelector('[data-item-id=shot0]') && !document.querySelector('[data-project-loading]')"),'reopen')
     await openScene()
     assert.deepEqual(await ids(),['sh_10','sh_12'])
+    await evaluate("document.querySelector('[data-shot=sh_12]').click()")
+    await evaluate("document.querySelector('[data-mark=sh_10]').click()")
+    await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 2' && !!document.querySelector('[data-frame-ink] polyline')"),'reopened mark restores correct shot and frame after F5')
+    if (nativeExport) await checkExports()
     await close()
     await point('[data-item-id=shot0]')
     await compare('comp_v2.mp4')

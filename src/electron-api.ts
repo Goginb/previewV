@@ -1,3 +1,4 @@
+import type { SceneExport, ExportKind } from './utils/sceneDrawings'
 import type { SceneAssembly } from './utils/sceneReview'
 import type { MediaVersionScan } from './utils/mediaVersionTypes'
 import type { ReleaseNoticeInfo } from './utils/releaseNotes'
@@ -74,6 +75,8 @@ export interface ElectronProjectAPI {
     count: number
   }) => Promise<'add' | 'skip' | 'cancel'>
   getStudioImportLayout: (year: string, project: string, kind?: StudioImportKind) => Promise<StudioImportLayout>
+  exportScene: (kind: ExportKind, scene: SceneExport, id: string) => Promise<string | null>
+  cancelSceneExport: (id: string) => void
   assembleScene: (source: string, priorities: string[]) => Promise<SceneAssembly>
   comparisonSources: (source: string) => Promise<{ paths: string[]; initial: string | null; prm: boolean }>
   scanMediaVersions: (paths: string[]) => Promise<MediaVersionScan>
