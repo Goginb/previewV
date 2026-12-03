@@ -11,6 +11,7 @@ export function MediaVersionShortcuts({ blocked }: { blocked: boolean }) {
   useEffect(() => () => clearTimeout(timer.current), [])
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (document.querySelector('[data-scene-review]')) return
       if (event.code !== 'F5' && event.code !== 'F6') return
       if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.defaultPrevented) return
       // Reserve plain F5 even in a dialog so Chromium cannot reload an unsaved board.

@@ -32,6 +32,7 @@ import {
 } from '../../src/utils/projectSerializer'
 import type { CanvasItem, ImageItem } from '../../src/types'
 import type { DeserializedProject, ProjectFile } from '../../src/types/project'
+import { assembleScene, comparisonSources } from './sceneReview'
 import { scanMediaVersions } from './mediaVersionScanner'
 import { scanDailiesFolder, getDailiesYears, getDailiesProjects, getDailiesScenes } from './dailiesScanner'
 import { scanPrmFolder, scanPrmProject, getPrmYears, getPrmProjects, getPrmScenes } from './prmScanner'
@@ -774,7 +775,7 @@ async function transcodeProresPersistentProxy(filePath: string, outputPath: stri
 
 async function resolveVideoSourceFromPath(
   filePath: string,
-  options?: { projectPath?: string | null; existingProxyPath?: string | null; generateProxy?: boolean },
+  options?: { projectPath?: string | null; existingProxyPath?: string | null; generateProxy?: boolean | 'if-needed' },
 ): Promise<{
   srcUrl: string
   sourceFilePath: string
@@ -791,11 +792,11 @@ async function resolveVideoSourceFromPath(
   const ext = extname(normalizedPath).toLowerCase()
   const preferredProjectPath = options?.projectPath ?? null
   const existingProxyPath = options?.existingProxyPath ? normalize(options.existingProxyPath) : null
-  const generateProxy = options?.generateProxy === true
   const shouldCheckProres = ext === '.mov'
   const codec = shouldCheckProres ? await detectPrimaryVideoCodec(normalizedPath) : null
   const isProres = codec === 'prores'
   const isMovMjpeg = codec === 'mjpeg'
+  const generateProxy = options?.generateProxy === true || (options?.generateProxy === 'if-needed' && (isProres || isMovMjpeg))
 
   if (isProres) {
     const proxyDirs = preferredProjectPath
@@ -1973,7 +1974,7 @@ app.whenReady().then(() => {
       isRecord(payload) && typeof payload.existingProxyPath === 'string'
         ? payload.existingProxyPath
         : null
-    const generateProxy = isRecord(payload) && payload.generateProxy === true
+    const generateProxy = isRecord(payload) && payload.generateProxy === 'if-needed' ? 'if-needed' : isRecord(payload) && payload.generateProxy === true
     if (!filePath.trim()) {
       throw new Error('Invalid path')
     }
@@ -2109,6 +2110,8 @@ app.whenReady().then(() => {
     return await scanPrmFolder(payload)
   })
 
+  ipcMain.handle('review:assemble-scene', (_event, source: string, priorities: string[]) => assembleScene(source, priorities))
+  ipcMain.handle('review:comparison-sources', (_event, source: string) => comparisonSources(source))
   ipcMain.handle('media:scan-versions', (_event, paths: unknown) => {
     if (!Array.isArray(paths)) throw new Error('Expected source paths')
     return scanMediaVersions(paths)
@@ -2303,6 +2306,7 @@ app.whenReady().then(() => {
       items,
       viewport: projectData.viewport,
       canvasLocked: projectData.canvasLocked === true,
+      sceneEdits: projectData.sceneEdits,
       meta: {
         createdAt: projectData.meta.createdAt,
         updatedAt: projectData.meta.updatedAt ?? now,

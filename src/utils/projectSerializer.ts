@@ -13,6 +13,7 @@ import type {
   ProjectMeta,
   ViewportState,
 } from '../types/project'
+import { readSceneEdits, type SceneEdit } from './sceneReview'
 import { isNoteFontFamily } from './noteStyle'
 import { validateCerebroBrief } from './cerebroBrief'
 
@@ -31,6 +32,7 @@ interface SerializeProjectOptions {
   items: CanvasItem[]
   viewport: ViewportState
   meta: ProjectMeta
+  sceneEdits?: SceneEdit[]
   canvasLocked?: boolean
   assetPathForImage: (item: ImageItem) => string
   previewAssetPathForImage?: (item: ImageItem) => string | undefined
@@ -572,6 +574,7 @@ export function serializeProject(params: SerializeProjectOptions): ProjectFileV2
     items,
     viewport: params.viewport,
     meta: params.meta,
+    ...(params.sceneEdits?.length ? { sceneEdits: readSceneEdits(params.sceneEdits) } : {}),
     canvasLocked: params.canvasLocked ?? false,
   }
 }
@@ -772,5 +775,6 @@ export function deserializeProject(
     return note
   })
 
-  return { items, viewport, meta, canvasLocked }
+  const sceneEdits = readSceneEdits(raw.sceneEdits)
+  return { items, viewport, meta, canvasLocked, ...(sceneEdits.length ? { sceneEdits } : {}) }
 }

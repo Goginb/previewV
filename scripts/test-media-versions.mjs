@@ -125,6 +125,7 @@ app.whenReady().then(async () => {
     assert.deepEqual(updated, { ...added, fileName: name(11), videoPath: file(name(11)) })
     assert.deepEqual(saved.find(i => i.id === 'original'), afterAdd.find(i => i.id === 'original'))
     assert.equal(saved.find(i => i.id === 'locked').videoPath, file(lockedName))
+    await until(() => evaluate('window.__previewvProjectState?.dirty === false'), 'save acknowledged by renderer')
     await menu('close-project')
     await until(() => tileCount().then(n => n === 0), 'close saved project')
     await menu('open-recent', projectPath)

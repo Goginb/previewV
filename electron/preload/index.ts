@@ -40,7 +40,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('resolve-image-source', path),
     resolveVideoSource: (
       path: string,
-      options?: { projectPath?: string | null; existingProxyPath?: string | null; generateProxy?: boolean },
+      options?: { projectPath?: string | null; existingProxyPath?: string | null; generateProxy?: boolean | 'if-needed' },
     ) =>
       ipcRenderer.invoke('resolve-video-source', { path, ...(options ?? {}) }),
     generateVideoProxies: (payload: { paths: string[]; projectPath?: string | null }) =>
@@ -57,6 +57,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     duplicateMediaImportDialog: (payload: { count: number }) =>
       ipcRenderer.invoke('duplicate-media-import-dialog', payload),
     getStudioImportLayout: (year: string, project: string, kind?: 'prm' | 'dailies') => ipcRenderer.invoke('studio:get-import-layout', { year, project, kind }),
+    assembleScene: (source: string, priorities: string[]) => ipcRenderer.invoke('review:assemble-scene', source, priorities),
+    comparisonSources: (source: string) => ipcRenderer.invoke('review:comparison-sources', source),
     scanMediaVersions: (paths: string[]) => ipcRenderer.invoke('media:scan-versions', paths),
     scanDailies: (payload: { year: string; project: string; episode?: string; scene: string; priorities: string[] }) =>
       ipcRenderer.invoke('scan-dailies', payload),

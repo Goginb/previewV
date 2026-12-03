@@ -1,3 +1,4 @@
+import type { SceneAssembly } from './utils/sceneReview'
 import type { MediaVersionScan } from './utils/mediaVersionTypes'
 import type { ReleaseNoticeInfo } from './utils/releaseNotes'
 import type { VideoAudioResult } from './utils/videoAudio'
@@ -52,7 +53,7 @@ export interface ElectronProjectAPI {
   resolveImageSource: (path: string) => Promise<ResolvedImageImport>
   resolveVideoSource: (
     path: string,
-    options?: { projectPath?: string | null; existingProxyPath?: string | null; generateProxy?: boolean },
+    options?: { projectPath?: string | null; existingProxyPath?: string | null; generateProxy?: boolean | 'if-needed' },
   ) => Promise<ResolvedVideoImport>
   generateVideoProxies: (payload: {
     paths: string[]
@@ -73,6 +74,8 @@ export interface ElectronProjectAPI {
     count: number
   }) => Promise<'add' | 'skip' | 'cancel'>
   getStudioImportLayout: (year: string, project: string, kind?: StudioImportKind) => Promise<StudioImportLayout>
+  assembleScene: (source: string, priorities: string[]) => Promise<SceneAssembly>
+  comparisonSources: (source: string) => Promise<{ paths: string[]; initial: string | null; prm: boolean }>
   scanMediaVersions: (paths: string[]) => Promise<MediaVersionScan>
   scanDailies: (payload: {
     year: string

@@ -2328,6 +2328,18 @@ export const Canvas: React.FC = () => {
             </div>
             <div className="h-px my-1 mx-1" style={{ background: 'var(--theme-divider)' }} />
 
+            {(ctxMenu.kind === 'video' || ctxMenu.kind === 'image' || (ctxMenu.kind === 'canvas' && selectedIds.length > 0)) && (
+              <div className="mb-1 grid gap-1">
+                {(['scene', 'compare'] as const).map(mode => <button key={mode} type="button" data-review-action={mode}
+                  className="flex justify-between rounded border border-teal-500/30 px-2 py-1.5 text-left text-xs text-teal-200 hover:bg-teal-950/50"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('previewv-review', { detail: { mode, anchor: ctxMenu.itemId } }))
+                    setCtxMenu(null)
+                  }}>
+                  {mode === 'scene' ? 'Собрать сцену' : 'Сравнить'}{mode === 'compare' && <span>F7</span>}
+                </button>)}
+              </div>
+            )}
             {/* --- SELECTION ACTIONS --- */}
             {(ctxMenu.kind === 'video' || ctxMenu.kind === 'image' || ctxMenu.kind === 'note') && ctxMenu.itemId && (
               <>

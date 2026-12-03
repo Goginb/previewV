@@ -19,6 +19,43 @@ function compare(a: RankedFile, b: RankedFile): number {
   return compareVersions(a.directoryRank, b.directoryRank) || compareVersions(a.fileRank, b.fileRank)
 }
 
+type VersionDirectory = { path: string; rank: number[] }
+async function versionDirectories(directory: string, family: string | undefined, entries: (dir: string) => Promise<Dirent[]>): Promise<VersionDirectory[]> {
+  if (family === undefined) return [{ path: directory, rank: [] }]
+  const parent = path.dirname(directory)
+  const result: VersionDirectory[] = []
+  for (const entry of await entries(parent)) {
+    if (!entry.isDirectory()) continue
+    const folder = directoryVersion(entry.name)
+    if (folder?.key === family) result.push({ path: path.join(parent, entry.name), rank: folder.versions })
+  }
+  return result
+}
+
+export async function listComparisonVersions(source: string) {
+  if (!path.isAbsolute(source) || !isMediaFilePath(source)) return { previous: null, paths: [] }
+  const directory = path.dirname(source)
+  const folder = directoryVersion(path.basename(directory))
+  const file = identifyVersion(path.basename(source))
+  const current: RankedFile = { path: source, directoryRank: folder?.versions ?? [], fileRank: file.versions }
+  const entries = async (dir: string) => {
+    try { return await fs.readdir(dir, { withFileTypes: true }) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
+  }
+  const related: RankedFile[] = []
+  for (const dir of await versionDirectories(directory, folder?.key, entries)) {
+    for (const entry of await entries(dir.path)) {
+      if (!entry.isFile()) continue
+      const identity = identifyVersion(entry.name)
+      if (identity.key !== file.key) continue
+      const found = { path: path.join(dir.path, entry.name), directoryRank: dir.rank, fileRank: identity.versions }
+      if (compare(found, current) !== 0) related.push(found)
+    }
+  }
+  related.sort((a, b) => compare(b, a) || a.path.localeCompare(b.path))
+  return { previous: related.find(item => compare(item, current) < 0)?.path ?? null, paths: related.map(item => item.path) }
+}
+
 export async function scanMediaVersions(sources: string[]): Promise<MediaVersionScan> {
   type Scope = {
     directory: string
@@ -57,16 +94,7 @@ export async function scanMediaVersions(sources: string[]): Promise<MediaVersion
   }
 
   const results = await mapConcurrent([...scopes.values()], 6, async scope => {
-    const directories = [{ path: scope.directory, rank: [] as number[] }]
-    if (scope.directoryFamily !== undefined) {
-      directories.length = 0
-      const parent = path.dirname(scope.directory)
-      for (const entry of await entries(parent)) {
-        if (!entry.isDirectory()) continue
-        const folder = directoryVersion(entry.name)
-        if (folder?.key === scope.directoryFamily) directories.push({ path: path.join(parent, entry.name), rank: folder.versions })
-      }
-    }
+    const directories = await versionDirectories(scope.directory, scope.directoryFamily, entries)
     const latest = new Map<string, RankedFile>()
     for (const dir of directories) {
       for (const entry of await entries(dir.path)) {

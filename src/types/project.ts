@@ -1,3 +1,4 @@
+import type { SceneEdit } from '../utils/sceneReview'
 import type { CanvasItem, NoteFontFamily } from './index'
 import type { CerebroBrief } from '../utils/cerebroBrief'
 
@@ -25,6 +26,7 @@ export interface ProjectFileV2 {
   viewport: ViewportState
   meta: ProjectMeta
   /** Locks structural canvas edits while keeping navigation and playback available. */
+  sceneEdits?: SceneEdit[]
   canvasLocked?: boolean
 }
 
@@ -181,6 +183,7 @@ export interface DeserializedProject {
   items: CanvasItem[]
   viewport: ViewportState
   meta: ProjectMeta
+  sceneEdits?: SceneEdit[]
   canvasLocked?: boolean
 }
 

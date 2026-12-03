@@ -1,3 +1,4 @@
+import type { SceneEdit } from '../utils/sceneReview'
 import { create } from 'zustand'
 import type { CanvasItem, ItemUpdate } from '../types'
 import type { DeserializedProject, ProjectMeta, ViewportState } from '../types/project'
@@ -64,6 +65,8 @@ function normalizeBackdropAttachments(items: CanvasItem[]): CanvasItem[] {
 }
 
 interface CanvasState {
+  sceneEdits: SceneEdit[]
+  setSceneEdit: (edit: SceneEdit) => void
   items: CanvasItem[]
   selectedIds: string[]
   viewport: Viewport
@@ -113,6 +116,7 @@ interface CanvasState {
   syncSavedProjectState: (project: DeserializedProject, projectPath: string | null) => void
   loadProjectState: (project: DeserializedProject, projectPath: string | null) => void
   getProjectDataForSave: () => {
+    sceneEdits: SceneEdit[]
     items: CanvasItem[]
     viewport: ViewportState
     meta: ProjectMeta
@@ -128,6 +132,8 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   clipboard: [],
   currentProjectPath: null,
   projectGeneration: 0,
+  sceneEdits: [],
+  setSceneEdit: edit => set(state => ({ sceneEdits: [...state.sceneEdits.filter(e => e.scene !== edit.scene), edit], isDirty: true })),
   isDirty: false,
   projectMeta: null,
   imageEditModeId: null,
@@ -611,6 +617,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   loadProjectState: (project, projectPath) => {
     set({
       projectGeneration: get().projectGeneration + 1,
+      sceneEdits: project.sceneEdits ?? [],
       items: project.items,
       viewport: project.viewport,
       canvasLocked: project.canvasLocked ?? false,
@@ -639,6 +646,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     }
     set({ projectMeta: meta })
     return {
+      sceneEdits: state.sceneEdits,
       items: normalizeBackdropAttachments(state.items),
       viewport: state.viewport,
       meta,

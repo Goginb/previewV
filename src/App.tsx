@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { SceneReview } from './components/SceneReview'
 import { MediaVersionShortcuts } from './components/MediaVersionShortcuts'
 import { VideoAudioNotice } from './components/VideoAudioNotice'
 import { WhatsNew } from './components/WhatsNew'
@@ -92,6 +93,7 @@ const App: React.FC = () => {
     unsavedProject: boolean
     resolve: (value: boolean) => void
   }>(null)
+  const projectGeneration = useCanvasStore(s => s.projectGeneration)
   const projectVideoHydrationRunRef = useRef(0)
 
   const isDailiesModalOpen = useUiStore((s) => s.isDailiesModalOpen)
@@ -193,7 +195,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const openHelpOnI = (event: KeyboardEvent) => {
       if (
-        event.code !== 'KeyI' ||
+        event.code !== 'KeyI' || document.querySelector('[data-scene-review]') ||
         event.repeat ||
         event.ctrlKey ||
         event.metaKey ||
@@ -512,6 +514,7 @@ const App: React.FC = () => {
       </svg>
       <ProjectLoadingOverlay />
       <VideoAudioNotice />
+      <SceneReview key={projectGeneration} blocked={!!(closePrompt || proxyPrompt)} />
       <MediaVersionShortcuts blocked={!!(closePrompt || proxyPrompt)} />
       <WhatsNew />
       {helpOpen && <HelpGuideModal onClose={() => setHelpOpen(false)} />}

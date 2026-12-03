@@ -1,0 +1,128 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { useCanvasStore } from '../store/canvasStore'
+import { isVideoFilePath } from '../utils/mediaFileExtensions'
+
+export interface ReviewSource {
+  name: string
+  type: 'video' | 'image'
+  path?: string
+  url?: string
+  proxy?: string
+}
+
+export function diskSource(path: string): ReviewSource {
+  return { name: path.split(/[/\\]/).pop() || path, path, type: isVideoFilePath(path) ? 'video' : 'image' }
+}
+
+function useReviewUrl(source?: ReviewSource) {
+  const [result, setResult] = useState({ key: '', url: '', error: '' })
+  const projectPath = useCanvasStore(s => s.currentProjectPath)
+  const { path, type, url, proxy } = source ?? {}
+  const key = JSON.stringify([path, type, url, proxy, projectPath])
+  useEffect(() => {
+    let active = true
+    async function load() {
+      const api = window.electronAPI?.projectAPI
+      if (url) return url
+      if (!api || !path) throw new Error('Исходный файл недоступен.')
+      return type === 'video'
+        ? (await api.resolveVideoSource(path, { projectPath, existingProxyPath: proxy, generateProxy: 'if-needed' })).srcUrl
+        : (await api.resolveImageSource(path)).srcUrl
+    }
+    if (path || url) void load().then(value => { if (active) setResult({ key, url: value, error: '' }) },
+      error => { if (active) setResult({ key, url: '', error: String(error.message || error) }) })
+    return () => { active = false }
+  }, [key, path, type, url, proxy, projectPath])
+  return result.key === key ? result : { key, url: '', error: '' }
+}
+
+interface PlayerProps {
+  a: ReviewSource
+  b?: ReviewSource
+  playing: boolean
+  onPlaying: (value: boolean) => void
+  onEnd: () => void
+}
+
+export function ReviewPlayer({ a, b, playing, onPlaying, onEnd }: PlayerProps) {
+  const primary = useReviewUrl(a)
+  const secondary = useReviewUrl(b)
+  const left = useRef<HTMLVideoElement | null>(null)
+  const right = useRef<HTMLVideoElement | null>(null)
+  const [ready, setReady] = useState({ a: false, b: false })
+  const [time, setTime] = useState(0)
+  const [wipe, setWipe] = useState(50)
+  const [error, setError] = useState('')
+  const duration = Math.min(...[left.current?.duration, right.current?.duration].filter((v): v is number => !!v && Number.isFinite(v)))
+  const end = Number.isFinite(duration) ? duration : 2
+  const loaded = ready.a && (!b || ready.b)
+  const position = useRef(0)
+  const onFinish = useRef(onEnd)
+  onFinish.current = onEnd
+  const failed = error || primary.error || secondary.error
+  useEffect(() => {
+    const onSpace = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+        (event.target as HTMLElement | null)?.closest('select,textarea,[contenteditable=true]')) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (!event.repeat && loaded && !failed) onPlaying(!playing)
+    }
+    window.addEventListener('keydown', onSpace, true)
+    return () => window.removeEventListener('keydown', onSpace, true)
+  }, [playing, onPlaying, loaded, failed])
+  const seek = (target: number) => {
+    for (const video of [left.current, right.current]) if (video?.readyState) video.currentTime = target
+    position.current = target
+    setTime(target)
+  }
+  useEffect(() => {
+    if (!playing || !loaded || failed) return
+    const videos = [left.current, right.current].filter((v): v is HTMLVideoElement => !!v)
+    const master = videos[0]
+    let active = true, frame = 0
+    if (position.current >= end - 0.005) seek(0)
+    let last = performance.now()
+    const tick = (now: number) => {
+      if (!active) return
+      const t = master ? master.currentTime : Math.min(end, position.current + (now - last) / 1000)
+      last = now
+      position.current = t
+      setTime(t)
+      if (t >= end - 0.001 || videos.some(v => v.ended)) { onFinish.current(); return }
+      if (videos.length === 2 && !videos[1].seeking && Math.abs(videos[1].currentTime - t) > 0.045) videos[1].currentTime = t
+      frame = requestAnimationFrame(tick)
+    }
+    Promise.all(videos.map(v => v.play())).then(() => {
+      if (active) { last = performance.now(); frame = requestAnimationFrame(tick) }
+    }, () => { if (active) { setError('Не удалось начать воспроизведение.'); onPlaying(false) } })
+    return () => { active = false; cancelAnimationFrame(frame); videos.forEach(v => v.pause()) }
+  }, [playing, loaded, failed, end, onPlaying])
+
+  const layer = (media: ReviewSource, src: string, side: 'a' | 'b') => {
+    if (!src) return null
+    const mark = () => setReady(prev => prev[side] ? prev : { ...prev, [side]: true })
+    const fail = () => { setError('Не удалось открыть ' + media.name); onPlaying(false) }
+    return media.type === 'video'
+      ? <video ref={side === 'a' ? left : right} src={src} muted={side === 'b' && a.type === 'video'} playsInline preload="auto"
+          onLoadedData={mark} onError={fail} className="h-full w-full object-contain" />
+      : <img src={src} alt={media.name} draggable={false} onLoad={mark} onError={fail} className="h-full w-full object-contain" />
+  }
+  return <>
+    <div className="review-viewport">
+      {layer(a, primary.url, 'a')}
+      {b && <>
+        <div className="review-wipe-layer" style={{ clipPath: 'inset(0 0 0 ' + wipe + '%)' }}>{layer(b, secondary.url, 'b')}</div>
+        <div className="review-wipe-line" style={{ left: wipe + '%' }}><span>↔</span></div>
+        <input className="review-wipe-input" aria-label="Граница сравнения" type="range" min="0" max="100" step="0.1"
+          value={wipe} onChange={e => setWipe(Number(e.target.value))} />
+      </>}
+      {(failed || !loaded) && <div className="review-overlay-status" role="status">{failed || 'Загрузка…'}</div>}
+    </div>
+    <div className="review-transport">
+      <button type="button" disabled={!loaded || !!failed} aria-label={playing ? 'Пауза' : 'Воспроизвести'} onClick={() => onPlaying(!playing)}>{playing ? '❚❚' : '▶'}</button>
+      <input aria-label="Позиция просмотра" type="range" min="0" max={end} step="0.001" value={time} disabled={!loaded} onChange={e => seek(Number(e.target.value))} />
+      <span>{time.toFixed(1)} / {end.toFixed(1)} с</span>
+    </div>
+  </>
+}

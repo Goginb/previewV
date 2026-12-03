@@ -431,6 +431,18 @@ export const HelpGuideModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               </p>
             </section>
 
+            <section className="mt-5 rounded-xl border border-[var(--menu-border)] px-4 py-4">
+              <h3 className="text-sm font-semibold text-themeText-100">Монтаж сцены и сравнение</h3>
+              <p className="mt-2 text-sm leading-6 text-themeText-200">
+                Выберите один шот и нажмите ПКМ → «Собрать сцену». В монтаж попадут последние дейлики всей сцены по номерам шотов.
+                Приоритеты берутся из Import Dailies. Для шота без дейлика используется ПРМ. Перетаскивайте шоты в дорожке,
+                убирайте и возвращайте их. F5 в этой панели обновит монтаж. Порядок и исключения сохраняются в проекте.
+              </p>
+              <p className="mt-2 text-sm leading-6 text-themeText-200">
+                F7 или ПКМ → «Сравнить» открывает выбранную пару. Для одной плитки PreviewV найдёт ближайшую предыдущую версию,
+                а если её нет — ПРМ этого шота. Двигайте вертикальную границу мышью. Ползунок времени общий для двух файлов.
+              </p>
+            </section>
             <section data-audio-help className="mt-5 rounded-xl border border-teal-500/25 bg-teal-950/10 px-4 py-4">
               <h3 className="text-sm font-semibold text-teal-300">Как вернуть звук</h3>
               <p className="mt-2 text-sm leading-6 text-themeText-200">
