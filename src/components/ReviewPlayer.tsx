@@ -47,7 +47,7 @@ interface PlayerProps {
   playing: boolean
   onPlaying: (value: boolean) => void
   onEnd: () => void
-  ink?: { visible: boolean; marks: FrameDrawing[]; jump?: { frame: number }; change: (frame: number, strokes: InkStroke[]) => void; show: () => void }
+  ink?: { visible: boolean; marks: FrameDrawing[]; jump?: { frame: number }; change: (frame: number, strokes: InkStroke[]) => void; erase: (removed: Set<InkStroke>) => void; position: (frame: number) => void; show: () => void }
 }
 
 export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerProps) {
@@ -57,12 +57,16 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerPro
   const right = useRef<HTMLVideoElement | null>(null)
   const [ready, setReady] = useState({ a: false, b: false })
   const [time, setTime] = useState(0)
-  const [pen, setPen] = useState(false)
+  const scrubStart = useRef(1)
   const [color, setColor] = useState('#ff4040')
   const [size, setSize] = useState({ width: 0, height: 0 })
   const info = useVideoFrameInfo(a.path ? localPathToMediaUrl(a.path) : '', !!ink && a.type === 'video')
   const frame = a.type === 'image' ? 1 : info ? frameAtTime(time, info) : 0
-  const strokes = ink?.marks.find(mark => mark.frame === frame)?.strokes ?? []
+  const marks = ink?.marks.filter(mark => mark.frame <= frame && frame <= (mark.endFrame ?? mark.frame)) ?? []
+  const strokes = marks.flatMap(mark => mark.strokes)
+  const destination = marks.find(m => m.frame === frame) ?? marks.find(m => m.frame === ink?.jump?.frame)
+  const addStroke = (stroke:InkStroke) => ink?.change(destination?.frame ?? frame,[...(destination?.strokes ?? []),stroke])
+  useEffect(() => { if (frame) ink?.position(frame) }, [frame, ink?.position])
   const [wipe, setWipe] = useState(50)
   const [error, setError] = useState('')
   const duration = Math.min(...[left.current?.duration, right.current?.duration].filter((v): v is number => !!v && Number.isFinite(v)))
@@ -74,8 +78,8 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerPro
   const failed = error || primary.error || secondary.error
   useEffect(() => {
     const onSpace = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
-        (event.target as HTMLElement | null)?.closest('select,textarea,[contenteditable=true]')) return
+      if (document.querySelector('.send-review[open]') || event.code !== 'Space' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+        (event.target as HTMLElement | null)?.closest('select,textarea,input:not([type=range]),[contenteditable=true]')) return
       event.preventDefault()
       event.stopImmediatePropagation()
       if (!event.repeat && loaded && !failed) onPlaying(!playing)
@@ -133,8 +137,9 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerPro
   return <>
     <div className="review-viewport">
       {layer(a, primary.url, 'a')}
-      {ink?.visible && loaded && size.width > 0 && frame > 0 && <FrameInk key={frame} {...size} strokes={strokes} color={color} editing={pen && !playing}
-        onAdd={stroke => ink.change(frame, [...strokes, stroke])} />}
+      {ink && loaded && size.width > 0 && frame > 0 && <FrameInk {...size} strokes={ink.visible ? strokes : []} color={color}
+        onPause={() => {scrubStart.current=frame;onPlaying(false);ink.show()}} onAdd={addStroke} onErase={ink.erase}
+        onScrub={delta => { if (info) seek(timeForFrame(scrubStart.current+delta,info)) }} />}
       {b && <>
         <div className="review-wipe-layer" style={{ clipPath: 'inset(0 0 0 ' + wipe + '%)' }}>{layer(b, secondary.url, 'b')}</div>
         <div className="review-wipe-line" style={{ left: wipe + '%' }}><span>↔</span></div>
@@ -144,12 +149,12 @@ export function ReviewPlayer({ a, b, playing, onPlaying, onEnd, ink }: PlayerPro
       {(failed || !loaded) && <div className="review-overlay-status" role="status">{failed || 'Загрузка…'}</div>}
     </div>
     {ink && <div className="review-ink-tools">
-      <button aria-pressed={pen && !playing && ink.visible} disabled={!loaded || !frame} onClick={() => {
-        const enable = !pen || playing || !ink.visible
-        setPen(enable); if (enable) { ink.show(); onPlaying(false) }
-      }}>Кисть</button>
-      <input type="color" aria-label="Цвет кисти" value={color} onChange={e => setColor(e.target.value)} />
-      <button disabled={!strokes.length || playing} onClick={() => ink.change(frame, strokes.slice(0,-1))}>Убрать штрих</button>
+      <label className="review-brush-color" title="Цвет кисти · ЛКМ рисует, ПКМ стирает, зажатое колесо перематывает" style={{color}}>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="m15 4 3-2 3 3-2 3-8 8-4-4zM8 14c-5-1-3 5-6 6 4 2 9-1 8-4"/></svg>
+        <input type="color" aria-label="Цвет кисти" value={color} onChange={e=>setColor(e.target.value)}/>
+      </label>
+      <button title="Убрать последний штрих" aria-label="Убрать последний штрих" disabled={!strokes.length || playing}
+        onClick={()=>ink.erase(new Set(strokes.slice(-1)))}>↶</button>
       <button aria-label="Предыдущий кадр" disabled={playing || !info || frame <= 1} onClick={() => info && seek(timeForFrame(frame - 1, info))}>‹</button>
       <span data-ink-frame>Кадр {frame || '…'}</span>
       <button aria-label="Следующий кадр" disabled={playing || !info || frame >= info.frameCount} onClick={() => info && seek(timeForFrame(frame + 1, info))}>›</button>

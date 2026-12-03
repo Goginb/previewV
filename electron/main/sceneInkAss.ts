@@ -36,7 +36,8 @@ export function sceneInkAss(marks: FrameDrawing[], width: number, height: number
   for (const mark of marks) {
     const idx = mark.frame-1
     const start = idx === 0 ? 0 : (time(idx-1)+time(idx))/2
-    const end = still || mark.frame === info.frameCount ? info.duration + .001 : (time(idx)+time(idx+1))/2
+    const last = (mark.endFrame ?? mark.frame)-1
+    const end = still || last === info.frameCount-1 ? info.duration + .001 : (time(last)+time(last+1))/2
     mark.strokes.forEach((stroke, layer) => {
       const c = stroke.color
       const bgr = c.slice(5,7)+c.slice(3,5)+c.slice(1,3)

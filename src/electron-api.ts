@@ -1,3 +1,4 @@
+import type { DeliveryPlan, DeliveryChoice, DeliveryResult } from './utils/reviewDelivery'
 import type { SceneExport, ExportKind } from './utils/sceneDrawings'
 import type { SceneAssembly } from './utils/sceneReview'
 import type { MediaVersionScan } from './utils/mediaVersionTypes'
@@ -75,10 +76,13 @@ export interface ElectronProjectAPI {
     count: number
   }) => Promise<'add' | 'skip' | 'cancel'>
   getStudioImportLayout: (year: string, project: string, kind?: StudioImportKind) => Promise<StudioImportLayout>
+  prepareReviewDelivery: (directory:string,scene:SceneExport,targets?:Record<string,number>) => Promise<DeliveryPlan>
+  sendReviewDelivery: (token:string,choices:DeliveryChoice[]) => Promise<DeliveryResult[]>
   exportScene: (kind: ExportKind, scene: SceneExport, id: string) => Promise<string | null>
   cancelSceneExport: (id: string) => void
   assembleScene: (source: string, priorities: string[]) => Promise<SceneAssembly>
   comparisonSources: (source: string) => Promise<{ paths: string[]; initial: string | null; prm: boolean }>
+  stepMediaVersion: (path: string, direction: 'up' | 'down') => Promise<string | null>
   scanMediaVersions: (paths: string[]) => Promise<MediaVersionScan>
   scanDailies: (payload: {
     year: string

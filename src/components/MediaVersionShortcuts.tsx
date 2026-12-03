@@ -12,8 +12,10 @@ export function MediaVersionShortcuts({ blocked }: { blocked: boolean }) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (document.querySelector('[data-scene-review]')) return
-      if (event.code !== 'F5' && event.code !== 'F6') return
-      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.defaultPrevented) return
+      const step = event.altKey && (event.code === 'ArrowUp' || event.code === 'ArrowDown')
+      if (!step && event.code !== 'F5' && event.code !== 'F6') return
+      if (step && isTypingTarget(event)) return
+      if (event.ctrlKey || (event.altKey && !step) || event.metaKey || event.shiftKey || event.defaultPrevented) return
       // Reserve plain F5 even in a dialog so Chromium cannot reload an unsaved board.
       event.preventDefault()
       const state = useCanvasStore.getState()
@@ -28,7 +30,7 @@ export function MediaVersionShortcuts({ blocked }: { blocked: boolean }) {
       }
       busy.current = true
       setMessage('Поиск новых версий…')
-      void refreshMediaVersions(event.code === 'F5' ? 'replace' : 'append', setMessage)
+      void refreshMediaVersions(step ? (event.code === 'ArrowUp' ? 'up' : 'down') : event.code === 'F5' ? 'replace' : 'append', setMessage)
         .then(setMessage, error => setMessage('Ошибка проверки версий · ' + (error?.message || error)))
         .finally(() => {
           busy.current = false

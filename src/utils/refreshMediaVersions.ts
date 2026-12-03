@@ -10,7 +10,7 @@ import { normalizePathKey } from './sourcePaths'
 import { backdropHeaderHeight } from './backdrops'
 
 type Media = VideoItem | ImageItem
-type Mode = 'replace' | 'append'
+type Mode = 'replace' | 'append' | 'up' | 'down'
 type Rect = Pick<CanvasItem, 'x' | 'y' | 'width' | 'height'>
 
 function mediaBySource(items: CanvasItem[]) {
@@ -75,14 +75,22 @@ export async function refreshMediaVersions(mode: Mode, notify: (text: string) =>
   const api = window.electronAPI?.projectAPI
   if (!api) return 'Поиск версий недоступен.'
   const initial = useCanvasStore.getState()
-  const sources = mediaBySource(initial.items)
+  const step = mode === 'up' || mode === 'down'
+  const selected = new Set(initial.selectedIds)
+  const scope = (items: CanvasItem[]) => step ? items.filter(i => selected.has(i.id)) : items
+  const sources = mediaBySource(scope(initial.items))
+  if (step && !sources.size) return 'Выберите плитку с исходным файлом.'
   if (!sources.size) return 'На холсте нет файлов для проверки.'
   const currentBoard = () => {
     const state = useCanvasStore.getState()
     return state.projectGeneration === initial.projectGeneration && state.currentProjectPath === initial.currentProjectPath &&
       !state.canvasLocked && !state.imageEditModeId
   }
-  const scan = await api.scanMediaVersions([...sources.values()].map(entry => entry.path))
+  const paths = [...sources.values()].map(entry => entry.path)
+  const scan = step ? {unavailableDirectories: 0, updates: (await mapConcurrent(paths, 4, async source => {
+    const path = await api.stepMediaVersion(source, mode)
+    return path ? [{sourcePaths:[source], latestPath:path}] : []
+  })).flat()} : await api.scanMediaVersions(paths)
   if (!currentBoard()) return 'Проверка версий отменена.'
   const planned = scan.updates.map(update => ({
     path: update.latestPath,
@@ -105,7 +113,7 @@ export async function refreshMediaVersions(mode: Mode, notify: (text: string) =>
   })
   if (!currentBoard()) return 'Проверка версий отменена.'
   const state = useCanvasStore.getState()
-  const live = mediaBySource(state.items)
+  const live = mediaBySource(scope(state.items))
   if (live.size !== sources.size || [...sources.keys()].some(key => !live.has(key))) {
     return 'Состав холста изменился. Повторите проверку версий.'
   }
@@ -121,7 +129,7 @@ export async function refreshMediaVersions(mode: Mode, notify: (text: string) =>
       const tile = byId.get(original.id)
       if (!tile || tile.type !== original.type || tile.locked || tile.sourceFilePath !== original.sourceFilePath) continue
       if (tile.type === 'image' && tile.storage !== 'linked') continue
-      if (mode === 'replace') {
+      if (mode !== 'append') {
         if (tile.type === 'image' && imageExportRegistry.get(tile.id)?.()) { annotated++; continue }
         replacements.push({ id: tile.id, updates: update.fields })
       } else {
@@ -136,9 +144,9 @@ export async function refreshMediaVersions(mode: Mode, notify: (text: string) =>
   state.addItems(additions)
   const count = replacements.length + additions.length
   const messages = []
-  if (count) messages.push((mode === 'replace' ? 'Обновлено плиток · ' : 'Добавлено версий · ') + count)
+  if (count) messages.push((mode !== 'append' ? 'Обновлено плиток · ' : 'Добавлено версий · ') + count)
   if (scan.unavailableDirectories) messages.push('Недоступно папок · ' + scan.unavailableDirectories)
   if (failed) messages.push('Не удалось открыть файлов · ' + failed)
   if (annotated) messages.push('Пропущено плиток с рисунком · ' + annotated)
-  return messages.join('. ') || 'Новых версий для обновления нет.'
+  return messages.join('. ') || (step ? 'Соседней версии нет.' : 'Новых версий для обновления нет.')
 }

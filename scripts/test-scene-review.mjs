@@ -1,4 +1,4 @@
-import { app, dialog } from 'electron'
+import { app, dialog, ipcMain } from 'electron'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -78,12 +78,24 @@ async function drawOnSecondFrame() {
   await until(()=>evaluate("!document.querySelector('[aria-label=\"Следующий кадр\"]')?.disabled && !!document.querySelector('[data-frame-ink]')"),'frame metadata')
   await evaluate("document.querySelector('[aria-label=\"Следующий кадр\"]').click()")
   await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 2'"),'frame 2')
-  await evaluate("document.querySelector('.review-ink-tools button').click()")
+
   const points=await evaluate("(()=>{const s=document.querySelector('[data-frame-ink]'),v=s.viewBox.baseVal;return [.3,.7].map(x=>{const p=new DOMPoint(x*v.width,.5*v.height).matrixTransform(s.getScreenCTM());return {x:p.x,y:p.y}})})()")
   await debug('Input.dispatchMouseEvent',{type:'mousePressed',...points[0],button:'left',buttons:1,clickCount:1})
   await debug('Input.dispatchMouseEvent',{type:'mouseMoved',...points[1],buttons:1})
   await debug('Input.dispatchMouseEvent',{type:'mouseReleased',...points[1],button:'left',clickCount:1})
   await until(()=>evaluate("!!document.querySelector('[data-mark=sh_10]') && !!document.querySelector('[data-frame-ink] polyline')"),'ink stored in track')
+  const center={x:(points[0].x+points[1].x)/2,y:points[0].y}
+  for(const type of ['mousePressed','mouseReleased']) await debug('Input.dispatchMouseEvent',{type,...center,button:'right',buttons:type==='mousePressed'?2:0,clickCount:1})
+  await until(()=>evaluate("!document.querySelector('[data-mark=sh_10]')"),'right button erases hit stroke')
+  await debug('Input.dispatchMouseEvent',{type:'mousePressed',...points[0],button:'left',buttons:1,clickCount:1})
+  await debug('Input.dispatchMouseEvent',{type:'mouseMoved',...points[1],buttons:1})
+  await debug('Input.dispatchMouseEvent',{type:'mouseReleased',...points[1],button:'left',clickCount:1})
+  await debug('Input.dispatchMouseEvent',{type:'mousePressed',...center,button:'middle',buttons:4,clickCount:1})
+  await debug('Input.dispatchMouseEvent',{type:'mouseMoved',x:center.x+16,y:center.y,buttons:4})
+  await debug('Input.dispatchMouseEvent',{type:'mouseReleased',x:center.x+16,y:center.y,button:'middle',clickCount:1})
+  await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 6'"),'middle drag scrubs without drawing')
+  await evaluate("document.querySelector('[data-mark=sh_10]').click()")
+  await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 2'"),'marker restores frame')
   await evaluate("document.querySelector('[aria-label=\"Следующий кадр\"]').click()")
   await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 3' && !document.querySelector('[data-frame-ink] polyline')"),'unmarked adjacent frame')
 }
@@ -107,7 +119,7 @@ async function checkExports() {
     return n
   }
   assert.ok(redPixels(raster+'.png')>90,'red ink visible in printed PDF image')
-  const movie=await exportTo('mirada','PreviewV-test-'+path.basename(root)+'.mp4')
+  const movie=await exportTo('movie','PreviewV-test-'+path.basename(root)+'.mp4')
   const pixels=execFileSync(ffmpeg,['-v','error','-i',movie,'-vf','crop=2:2:640:360','-pix_fmt','rgb24','-f','rawvideo','-frames:v','3','pipe:1'],{windowsHide:true})
   assert.equal(pixels.length,36)
   const rgb=n=>[...pixels.subarray(n*12,n*12+3)]
@@ -135,7 +147,47 @@ async function checkExports() {
   await assert.rejects(evaluate('window.electronAPI.projectAPI.exportScene("pdf",'+JSON.stringify(request)+',crypto.randomUUID())'))
   assert.deepEqual(fs.readFileSync(guard),previous)
   assert.ok(!fs.readdirSync(root).some(f=>f.startsWith('.previewv-')),'partial export cleaned up')
-  console.log('PASS: storyboard PDF and clean PDF rasterized, annotated MP4 frame accuracy, cut order, audio and silence; Mirada launched with '+movie)
+  await evaluate("document.querySelector('.review-drawing-track input').click()")
+  const markPos=await evaluate("(()=>{const b=document.querySelector('[data-mark=sh_10]');b.scrollIntoView({block:'center',behavior:'instant'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,dx:b.parentElement.clientWidth/3}})()")
+  const {x,y,dx}=markPos
+  await debug('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1})
+  await debug('Input.dispatchMouseEvent',{type:'mouseMoved',x:x+dx,y,buttons:1})
+  await debug('Input.dispatchMouseEvent',{type:'mouseReleased',x:x+dx,y,button:'left',clickCount:1})
+  await until(()=>evaluate("!!document.querySelector('.cut-mark.range')"),'stretch native marker')
+  await evaluate("document.querySelector('.cut-inspector textarea').focus()")
+  await debug('Input.insertText',{text:'Проверить край'})
+  const lista=await exportTo('mirada','PreviewV-native-'+path.basename(root)+'.lista')
+  const sql=q=>execFileSync('sqlite3',['-readonly',lista,q],{windowsHide:true,encoding:'utf8'}).trim()
+  assert.equal(sql('select count(*) from file_order'),'2')
+  assert.equal(sql('select comment from comments'),'Проверить край')
+  assert.equal(sql('select count(*) from bitmaps where type=2 and frame=1 and duration>1'),'1')
+  assert.equal(sql('select count(*) from comments c join bitmaps b on b.comment_id=c.comment_id and b.file_id=c.file_id where c.duration=b.duration'),'1')
+  console.log('PASS: editable native Mirada playlist, stroke, frame span and text: '+lista)
+  console.log('PASS: storyboard PDF and clean PDF rasterized, annotated MP4 frame accuracy, cut order, audio and silence: '+movie)
+}
+async function checkDeliveryDialog() {
+  let choices
+  ipcMain.removeHandler('review:prepare-delivery');ipcMain.removeHandler('review:send-delivery')
+  ipcMain.handle('review:prepare-delivery',(_event,dir,scene)=>{
+    assert.equal(dir.toLowerCase(),path.dirname(path.dirname(path.dirname(a))).toLowerCase())
+    const marks=scene.drawings.filter(m=>m.shot==='sh_10')
+    assert.equal(marks[0].sourcePath,a,'original v10 retained after F5')
+    return {token:'test',targets:scene.shots.map(s=>({id:s.id,name:s.name,task:10,counts:{key:1},options:[{id:12,name:'На доработку'}]}))}
+  })
+  ipcMain.handle('review:send-delivery',(_e,_token,c)=>{choices=c;return c.map(o=>({name:o.id,id:o.id,sent:1,status:o.status}))})
+  await evaluate("document.querySelector('[data-shot=sh_10]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}))")
+  await evaluate("document.querySelector('.cut-context [role=menuitem]').click()")
+  await until(()=>evaluate("!!document.querySelector('.repeat-question input')"),'duplicate confirmation')
+  assert.equal(await evaluate("document.querySelector('.repeat-question input').checked"),false)
+  assert.equal(await evaluate("document.querySelector('[data-confirm-send]').disabled"),true)
+  await evaluate("document.querySelector('.send-review button:last-child').click()")
+  await evaluate("document.querySelector('[data-send-all]').click()")
+  await until(()=>evaluate("!!document.querySelector('[aria-label=\"Статус для всех\"]')"),'all tasks status')
+  await evaluate("(()=>{const s=document.querySelector('[aria-label=\"Статус для всех\"]');s.value='На доработку';s.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.repeat-question input').click()})()")
+  await evaluate("document.querySelector('[data-confirm-send]').click()")
+  await until(()=>!!choices,'user initiated batch')
+  assert.ok(choices.every(c=>c.repeat && c.status===12))
+  await evaluate("document.querySelector('.send-review button:last-child').click()")
 }
 async function compare(expected) {
   await key('F7',118)
@@ -155,6 +207,10 @@ app.whenReady().then(async()=>{
     await until(()=>evaluate("!!document.querySelector('[aria-label=Воспроизвести]')"),'sequence ends')
     await evaluate("document.querySelector('[data-shot=sh_10]').click()")
     await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').getAttribute('aria-pressed')==='true'"),'select clip to reorder')
+    await key('ArrowDown',40,1)
+    await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').title.includes('v2.')"),'Alt down montage')
+    await key('ArrowUp',38,1)
+    await until(()=>evaluate("document.querySelector('[data-shot=sh_10]').title.includes('v10.')"),'Alt up montage')
     await drawOnSecondFrame()
     await evaluate("document.querySelector('.review-edit-actions button').click()")
     await until(()=>ids().then(s=>s[0]==='sh_10'),'reorder')
@@ -181,8 +237,13 @@ app.whenReady().then(async()=>{
     await evaluate("document.querySelector('[data-mark=sh_10]').click()")
     await until(()=>evaluate("document.querySelector('[data-ink-frame]').textContent==='Кадр 2' && !!document.querySelector('[data-frame-ink] polyline')"),'reopened mark restores correct shot and frame after F5')
     if (nativeExport) await checkExports()
+    await checkDeliveryDialog()
     await close()
     await point('[data-item-id=shot0]')
+    await key('ArrowDown',40,1)
+    await until(()=>evaluate("document.querySelector('[data-item-id=shot0] video').src.includes('v2.mp4')"),'Alt down board')
+    await key('ArrowUp',38,1)
+    await until(()=>evaluate("document.querySelector('[data-item-id=shot0] video').src.includes('v10.mp4')"),'Alt up board selects adjacent instead of latest')
     await compare('comp_v2.mp4')
     await until(()=>wipePixels().then(([left,right])=>left[2]>180 && right[0]>180),'real blue/red wipe output')
     await evaluate("document.querySelector('[aria-label=Воспроизвести]').click()")

@@ -34,7 +34,7 @@ import type { CanvasItem, ImageItem } from '../../src/types'
 import type { DeserializedProject, ProjectFile } from '../../src/types/project'
 import { installSceneExport } from './sceneExport'
 import { assembleScene, comparisonSources } from './sceneReview'
-import { scanMediaVersions } from './mediaVersionScanner'
+import { listComparisonVersions, scanMediaVersions } from './mediaVersionScanner'
 import { scanDailiesFolder, getDailiesYears, getDailiesProjects, getDailiesScenes } from './dailiesScanner'
 import { scanPrmFolder, scanPrmProject, getPrmYears, getPrmProjects, getPrmScenes } from './prmScanner'
 import { importPrmBriefs, importPrmProjectBriefs } from './cerebroPrmBriefs'
@@ -2114,6 +2114,11 @@ app.whenReady().then(() => {
   installSceneExport({ getFfmpegPath, getFfprobePath, getVideoFrameInfo, resolveImageSourceFromPath })
   ipcMain.handle('review:assemble-scene', (_event, source: string, priorities: string[]) => assembleScene(source, priorities))
   ipcMain.handle('review:comparison-sources', (_event, source: string) => comparisonSources(source))
+  ipcMain.handle('media:step-version', async (_event, path: string, direction: string) => {
+    if (typeof path !== 'string' || !['up','down'].includes(direction)) return null
+    const versions = await listComparisonVersions(path)
+    return direction === 'up' ? versions.next : versions.previous
+  })
   ipcMain.handle('media:scan-versions', (_event, paths: unknown) => {
     if (!Array.isArray(paths)) throw new Error('Expected source paths')
     return scanMediaVersions(paths)

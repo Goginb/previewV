@@ -6,7 +6,9 @@ import type { ImageItem, VideoItem } from '../types'
 import { isTypingTarget } from '../utils/keyboard'
 import { mediaUrlToLocalPath } from '../utils/projectSerializer'
 import { orderedShots, type SceneAssembly, type SceneEdit } from '../utils/sceneReview'
-import { replaceDrawing, type ExportKind } from '../utils/sceneDrawings'
+import { SceneTracks } from './SceneTracks'
+import { SendReview } from './SendReview'
+import { replaceDrawing, type FrameDrawing, type SceneExport, type ExportKind } from '../utils/sceneDrawings'
 import { diskSource, ReviewPlayer, type ReviewSource } from './ReviewPlayer'
 import './sceneReview.css'
 
@@ -60,6 +62,10 @@ function MontagePanel({ source }: { source: string }) {
   const [playing, setPlaying] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(true)
+  const [frame,setFrame]=useState(1)
+  const [selectedMark,setSelectedMark]=useState<{shot:string;frame:number}>()
+  const [delivery,setDelivery]=useState<SceneExport>()
+  const stepping=useRef(false)
   const [showInk, setShowInk] = useState(true)
   const [jump, setJump] = useState<{shot: string; frame: number}>()
   const [exportStatus, setExportStatus] = useState('')
@@ -90,7 +96,7 @@ function MontagePanel({ source }: { source: string }) {
     mounted.current = true
     void refresh()
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'F5' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+      if (!document.querySelector('.send-review[open]') && e.code === 'F5' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
         e.preventDefault(); e.stopImmediatePropagation()
         if (!e.repeat) void refresh()
       }
@@ -110,6 +116,36 @@ function MontagePanel({ source }: { source: string }) {
       exportId.current = ''
     }
   }, [])
+  useEffect(()=>{
+    const step = async (e:KeyboardEvent) => {
+      if (!active || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || !['ArrowUp','ArrowDown'].includes(e.code) ||
+        delivery || isTypingTarget(e)) return
+      e.preventDefault();e.stopImmediatePropagation()
+      if (stepping.current || busyRef.current || e.repeat) return
+      stepping.current=true
+      const current=active
+      try {
+        const path=await window.electronAPI!.projectAPI.stepMediaVersion(current.path,e.code==='ArrowUp'?'up':'down')
+        if (!mounted.current) return
+        if (!path) {setMessage('Соседней версии нет.');return}
+        setPlaying(false);setJump({shot:current.id,frame});setScene(prev=>prev && {...prev,
+          shots:prev.shots.map(s=>s.id===current.id && s.path===current.path ? {...s,path}:s)})
+        setMessage(diskSource(path).name)
+      } catch (err) {if(mounted.current)setMessage(String(err))}
+      finally {stepping.current=false}
+    }
+    window.addEventListener('keydown',step,true)
+    return ()=>window.removeEventListener('keydown',step,true)
+  },[active,frame,delivery])
+  function updateDrawings(drawings:FrameDrawing[]) {
+    if (sceneKey) saveEdit({scene:sceneKey,order:[],hidden:[],...edit,drawings})
+  }
+  function openSend(only?:string) {
+    if (!scene) return
+    setPlaying(false)
+    const scope=shots.filter(s=>!only || s.id===only)
+    setDelivery({scene:scene.name,shots:scope,drawings:(edit?.drawings ?? []).filter(m=>scope.some(s=>s.id===m.shot))})
+  }
   async function exportScene(kind: ExportKind) {
     if (!scene || !shots.length || exportId.current) return
     const id = crypto.randomUUID()
@@ -150,47 +186,33 @@ function MontagePanel({ source }: { source: string }) {
       <ReviewPlayer key={active.path} a={diskSource(active.path)} ink={{
         visible: showInk, marks: edit?.drawings?.filter(mark => mark.shot === active.id) ?? [],
         jump: jump?.shot === active.id ? jump : undefined, show: () => setShowInk(true),
-        change: (frame, strokes) => { if (sceneKey) saveEdit({ scene: sceneKey, order: [], hidden: [], ...edit,
-          drawings: replaceDrawing(edit?.drawings ?? [], active.id, frame, strokes) }) }
+        position:setFrame,
+        erase:removed=>updateDrawings((edit?.drawings ?? []).map(m=>({...m,strokes:m.strokes.filter(s=>!removed.has(s))})).filter(m=>m.strokes.length)),
+        change:(at,strokes)=>{updateDrawings(replaceDrawing(edit?.drawings ?? [],active.id,at,strokes,active.path));setSelectedMark({shot:active.id,frame:at})}
       }} playing={playing} onPlaying={setPlaying} onEnd={() => {
         const next = shots[index + 1]
-        if (next) setActiveId(next.id)
+        if (next) {setJump(undefined);setSelectedMark(undefined);setActiveId(next.id)}
         else setPlaying(false)
       }} />
     </>}
     {scene && <>
-      <div className="review-track-heading"><h3>Монтаж</h3>{active && <span>{index + 1} / {shots.length}</span>}</div>
-      <div className="review-track" aria-label="Порядок шотов">
-        {shots.map((shot, i) => <button key={shot.id} type="button" draggable
-          data-shot={shot.id} aria-pressed={shot.id === active?.id} title={shot.path}
-          onClick={() => setActiveId(shot.id)}
-          onDragStart={e => { e.dataTransfer.setData('text/previewv-shot', shot.id); e.dataTransfer.effectAllowed = 'move' }}
-          onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); move(e.dataTransfer.getData('text/previewv-shot'), shot.id) }}>
-          <b>{shot.name}</b><small>{i + 1} · {shot.kind === 'prm' ? 'ПРМ' : 'Дейлик'}</small>
-        </button>)}
-      </div>
+      <SceneTracks shots={shots} marks={edit?.drawings ?? []} active={active} frame={frame} visible={showInk}
+        toggle={()=>setShowInk(v=>!v)} move={move} send={s=>openSend(s.id)}
+        selected={edit?.drawings?.find(m=>m.shot===selectedMark?.shot && m.frame===selectedMark?.frame)}
+        jump={(shot,at,mark)=>{setActiveId(shot);setPlaying(false);setJump({shot,frame:at});setSelectedMark(mark);if(mark)setShowInk(true)}}
+        change={(old,next)=>updateDrawings((edit?.drawings ?? []).flatMap(m=>m===old?(next?[next]:[]):[m]))}/>
       {active && <div className="review-edit-actions">
         <button type="button" disabled={index === 0} onClick={() => move(active.id, shots[index - 1].id)}>← Левее</button>
         <button type="button" disabled={index + 1 === shots.length} onClick={() => move(active.id, shots[index + 1].id)}>Правее →</button>
         <button type="button" onClick={() => { setPlaying(false); changeOrder(shots.map(s => s.id).filter(id => id !== active.id), [...hidden, active.id]) }}>Убрать из монтажа</button>
       </div>}
-      <section className="review-drawing-track" aria-label="Дорожка рисунков">
-        <div className="review-track-heading"><h3>Рисунки</h3>
-          <label><input type="checkbox" checked={showInk} onChange={e => setShowInk(e.target.checked)} /> Показывать и включать в экспорт</label>
-        </div>
-        <div className="review-markers">
-          {shots.flatMap(shot => (edit?.drawings ?? []).filter(mark => mark.shot === shot.id).sort((a,b) => a.frame-b.frame).map(mark =>
-            <span className="review-marker" key={shot.id + '/' + mark.frame}><button data-mark={shot.id} onClick={() => {
-              setPlaying(false); setActiveId(shot.id); setShowInk(true); setJump({shot: shot.id, frame: mark.frame})
-            }}>{shot.name} · кадр {mark.frame}</button>
-            <button aria-label={'Удалить рисунок · ' + shot.name + ' · кадр ' + mark.frame} onClick={() => {
-              if (edit) saveEdit({...edit, drawings: replaceDrawing(edit.drawings ?? [], shot.id, mark.frame, [])})
-            }}>×</button></span>))}
-        </div>
-      </section>
+      {delivery && <SendReview directory={scene.directory} scene={delivery} close={()=>setDelivery(undefined)}/>}
+
       <div className="review-export-tools">
         <button data-export="pdf" disabled={busy || exporting || !shots.length} onClick={() => void exportScene('pdf')}>Раскадровка PDF…</button>
         <button data-export="mirada" disabled={busy || exporting || !shots.length} onClick={() => void exportScene('mirada')}>Открыть в Mirada…</button>
+        <button data-export="movie" disabled={busy || exporting || !shots.length} onClick={()=>void exportScene('movie')}>MP4…</button>
+        <button data-send-all disabled={busy || exporting || !shots.some(s=>edit?.drawings?.some(m=>m.shot===s.id))} onClick={()=>openSend()}>Отправить все комментарии…</button>
         {exporting && <button onClick={() => window.electronAPI!.projectAPI.cancelSceneExport(exportId.current)}>Отмена</button>}
         <output>{exportStatus}</output>
       </div>
@@ -239,7 +261,7 @@ export function SceneReview({ blocked }: { blocked: boolean }) {
   if (!session) return null
   const title = session.mode === 'scene' ? 'Монтаж сцены' : 'Сравнение'
   return <dialog ref={dialog} data-previewv-modal="true" data-scene-review={session.mode} aria-label={title}
-    className="scene-review" onCancel={e => { e.preventDefault(); close() }}>
+    className="scene-review" onCancel={e => { if(e.target===e.currentTarget){e.preventDefault();close()} }}>
     <header><h2>{title}</h2><button aria-label="Закрыть" type="button" autoFocus onClick={close}>Закрыть · Esc</button></header>
     {session.mode === 'scene' ? <MontagePanel source={session.path} /> : session.mode === 'compare'
       ? <ComparePanel sources={session.sources} /> : <p role="status" className="review-status">{session.text}</p>}

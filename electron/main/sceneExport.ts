@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { isMediaFilePath, isVideoFilePath } from '../../src/utils/mediaFileExtensions'
 import { validDrawing, type ExportKind, type SceneExport } from '../../src/utils/sceneDrawings'
 import type { VideoFrameInfo } from '../../src/utils/videoFrames'
+import { installReviewDelivery, writeMirada } from './nativeReview'
 import { sceneInkAss } from './sceneInkAss'
 import { writeStoryboard, type StoryCard } from './sceneStoryboard'
 
@@ -86,7 +87,7 @@ async function renderExport(kind: ExportKind, scene: SceneExport, work: string, 
       if (!video) throw Error('Видеодорожка не найдена.')
       const {width,height} = pictureSize(video)
       const marks = scene.drawings.filter(d => d.shot === shot.id).sort((a,b) => a.frame-b.frame)
-      const outside = marks.find(m => m.frame > info.frameCount)
+      const outside = marks.find(m => (m.endFrame ?? m.frame) > info.frameCount)
       if (outside) throw Error('Кадр '+outside.frame+' выходит за длину новой версии. Удалите отметку или выключите слой рисунков.')
       let filter = 'settb=AVTB,setpts=PTS-STARTPTS,scale='+width+':'+height+',setsar=1'
       if (marks.length) {
@@ -127,6 +128,7 @@ async function renderExport(kind: ExportKind, scene: SceneExport, work: string, 
 }
 
 export function installSceneExport(tools: Tools) {
+  installReviewDelivery(tools)
   const jobs = new Map<number,{id:string; controller:AbortController}>()
   ipcMain.on('review:cancel-export',(event, id) => {
     const job = jobs.get(event.sender.id)
@@ -135,7 +137,7 @@ export function installSceneExport(tools: Tools) {
   ipcMain.handle('review:export',async (event, kind: ExportKind, scene: SceneExport, id: string) => {
     const sender = event.sender, senderId = sender.id, owner = BrowserWindow.fromWebContents(sender)
     if (!owner || jobs.has(senderId)) throw Error('Экспорт уже выполняется.')
-    if (!['pdf','mirada'].includes(kind) || typeof id !== 'string' || typeof scene?.scene !== 'string' ||
+    if (!['pdf','mirada','movie'].includes(kind) || typeof id !== 'string' || typeof scene?.scene !== 'string' ||
       !Array.isArray(scene.shots) || !scene.shots.length || !scene.shots.every(s => typeof s?.name === 'string' && typeof s.id === 'string' &&
         typeof s.path === 'string' && isAbsolute(s.path) && isMediaFilePath(s.path)) ||
       !Array.isArray(scene.drawings) || !scene.drawings.every(validDrawing)) throw Error('Неверные данные монтажа.')
@@ -147,7 +149,7 @@ export function installSceneExport(tools: Tools) {
       const mirada = kind === 'mirada' ? await findMirada(owner) : null
       if (kind === 'mirada' && !mirada) return null
       signal.throwIfAborted()
-      const ext = kind === 'pdf' ? '.pdf' : '.mp4'
+      const ext = kind === 'pdf' ? '.pdf' : kind === 'mirada' ? '.lista' : '.mp4'
       const title = kind === 'pdf' ? 'Раскадровка' : 'Монтаж'
       const name = basename(scene.scene).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_') || 'Сцена'
       const choice = await dialog.showSaveDialog(owner,{title,defaultPath:join(app.getPath('documents'),name+' — '+title+ext),
@@ -159,7 +161,9 @@ export function installSceneExport(tools: Tools) {
       if (scene.shots.some(s => resolve(s.path).toLowerCase() === output.toLowerCase())) throw Error('Выберите отдельный файл для монтажа.')
       work = await fs.mkdtemp(join(app.getPath('temp'),'previewv-export-'))
       temporary = join(dirname(output),'.previewv-'+randomUUID()+ext)
-      await renderExport(kind,scene,work,temporary,tools,signal,label => sender.send('review:export-progress',{id,label}))
+      const progress = (label:string) => sender.send('review:export-progress',{id,label})
+      if (kind === 'mirada' && mirada) await writeMirada(scene,temporary,mirada,tools,signal,progress)
+      else await renderExport(kind,scene,work,temporary,tools,signal,progress)
       signal.throwIfAborted()
       await fs.rename(temporary,output)
       temporary = undefined

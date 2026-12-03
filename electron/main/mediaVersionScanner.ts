@@ -33,7 +33,7 @@ async function versionDirectories(directory: string, family: string | undefined,
 }
 
 export async function listComparisonVersions(source: string) {
-  if (!path.isAbsolute(source) || !isMediaFilePath(source)) return { previous: null, paths: [] }
+  if (!path.isAbsolute(source) || !isMediaFilePath(source)) return { previous: null, next: null, paths: [] }
   const directory = path.dirname(source)
   const folder = directoryVersion(path.basename(directory))
   const file = identifyVersion(path.basename(source))
@@ -53,7 +53,7 @@ export async function listComparisonVersions(source: string) {
     }
   }
   related.sort((a, b) => compare(b, a) || a.path.localeCompare(b.path))
-  return { previous: related.find(item => compare(item, current) < 0)?.path ?? null, paths: related.map(item => item.path) }
+  return { next: related.filter(item => compare(item, current) > 0).at(-1)?.path ?? null, previous: related.find(item => compare(item, current) < 0)?.path ?? null, paths: related.map(item => item.path) }
 }
 
 export async function scanMediaVersions(sources: string[]): Promise<MediaVersionScan> {

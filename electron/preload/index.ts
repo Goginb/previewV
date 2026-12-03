@@ -58,10 +58,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     duplicateMediaImportDialog: (payload: { count: number }) =>
       ipcRenderer.invoke('duplicate-media-import-dialog', payload),
     getStudioImportLayout: (year: string, project: string, kind?: 'prm' | 'dailies') => ipcRenderer.invoke('studio:get-import-layout', { year, project, kind }),
+    prepareReviewDelivery: (directory:string,scene:SceneExport,targets?:Record<string,number>) => ipcRenderer.invoke('review:prepare-delivery',directory,scene,targets),
+    sendReviewDelivery: (token:string,choices:unknown[]) => ipcRenderer.invoke('review:send-delivery',token,choices),
     exportScene: (kind: ExportKind, scene: SceneExport, id: string) => ipcRenderer.invoke('review:export', kind, scene, id),
     cancelSceneExport: (id: string) => ipcRenderer.send('review:cancel-export', id),
     assembleScene: (source: string, priorities: string[]) => ipcRenderer.invoke('review:assemble-scene', source, priorities),
     comparisonSources: (source: string) => ipcRenderer.invoke('review:comparison-sources', source),
+    stepMediaVersion: (path: string, direction: string) => ipcRenderer.invoke('media:step-version',path,direction),
     scanMediaVersions: (paths: string[]) => ipcRenderer.invoke('media:scan-versions', paths),
     scanDailies: (payload: { year: string; project: string; episode?: string; scene: string; priorities: string[] }) =>
       ipcRenderer.invoke('scan-dailies', payload),
