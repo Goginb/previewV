@@ -637,6 +637,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   },
 
   getProjectDataForSave: () => {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('previewv-flush-montage'))
     const state = get()
     const now = new Date().toISOString()
     const createdAt = state.projectMeta?.createdAt ?? now

@@ -4,7 +4,9 @@ export interface SceneShot {
   id: string
   name: string
   path: string
-  kind: 'daily' | 'prm'
+  kind: 'daily' | 'prm' | 'file'
+  /** Self-contained copy for a generated image imported from the board. */
+  imageData?: string
 }
 
 export interface SceneAssembly {
@@ -13,10 +15,16 @@ export interface SceneAssembly {
   shots: SceneShot[]
 }
 
+export interface MontageView { shot: string; frame: number; zoom: number; scroll: number }
+
 export interface SceneEdit {
+  view?: MontageView
   scene: string
   order: string[]
   hidden: string[]
+  videoFirst?: boolean
+  anchor?: string
+  assembly?: SceneAssembly
   drawings?: FrameDrawing[]
 }
 
@@ -25,6 +33,17 @@ export function readSceneEdits(raw: unknown): SceneEdit[] {
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(v => typeof v === 'string')
   return raw.filter((edit): edit is SceneEdit => !!edit && typeof edit.scene === 'string' &&
     strings(edit.order) && strings(edit.hidden)).map(edit => ({ scene: edit.scene, order: edit.order, hidden: edit.hidden,
+      ...(edit.view && typeof edit.view.shot === 'string' && Number.isSafeInteger(edit.view.frame) && edit.view.frame > 0 &&
+        Number.isFinite(edit.view.zoom) && Number.isFinite(edit.view.scroll) ? {view: {
+          shot: edit.view.shot, frame: edit.view.frame, zoom: Math.max(10, Math.min(350, edit.view.zoom)), scroll: Math.max(0, edit.view.scroll)
+        }} : {}),
+      ...(edit.videoFirst === true ? { videoFirst: true } : {}),
+      ...(typeof edit.anchor === 'string' ? { anchor: edit.anchor } : {}),
+      ...(edit.assembly && typeof edit.assembly.name === 'string' && typeof edit.assembly.directory === 'string' &&
+        Array.isArray(edit.assembly.shots) ? { assembly: { name: edit.assembly.name, directory: edit.assembly.directory,
+          shots: edit.assembly.shots.filter((shot: SceneShot) => shot && typeof shot.id === 'string' && typeof shot.name === 'string' &&
+            typeof shot.path === 'string' && ['file','daily','prm'].includes(shot.kind) &&
+            (shot.imageData === undefined || (typeof shot.imageData === 'string' && shot.imageData.startsWith('data:image/')))) } } : {}),
       ...(Array.isArray(edit.drawings) ? { drawings: edit.drawings.filter(validDrawing) } : {}) }))
 }
 

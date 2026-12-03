@@ -70,6 +70,8 @@ export interface ElectronProjectAPI {
     requestId?: string
   }) => Promise<Array<{ path: string; isProres: boolean; isMjpeg: boolean; hasProxy: boolean }>>
   confirmGenerateProxies: (payload: { count: number; unsavedProject: boolean }) => Promise<boolean>
+  pickMontageFiles: () => Promise<string[]>
+  montageImagePath: (data: string) => Promise<string>
   pickFolderDialog: () => Promise<string | null>
   enumerateFolderMedia: (folderPath: string) => Promise<string[]>
   duplicateMediaImportDialog: (payload: {

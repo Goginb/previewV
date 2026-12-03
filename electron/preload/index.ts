@@ -52,6 +52,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('inspect-video-sources', payload),
     confirmGenerateProxies: (payload: { count: number; unsavedProject: boolean }) =>
       ipcRenderer.invoke('confirm-generate-proxies', payload),
+    pickMontageFiles: () => ipcRenderer.invoke('review:pick-files'),
+    montageImagePath: (data: string) => ipcRenderer.invoke('review:image-path', data),
     pickFolderDialog: () => ipcRenderer.invoke('pick-folder-dialog'),
     enumerateFolderMedia: (folderPath: string) =>
       ipcRenderer.invoke('enumerate-folder-media', folderPath),

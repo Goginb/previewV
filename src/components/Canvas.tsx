@@ -2511,6 +2511,16 @@ export const Canvas: React.FC = () => {
               </>
             )}
 
+            {ctxMenu.kind === 'canvas' && <section className="mb-1 grid gap-1">
+              {useCanvasStore.getState().sceneEdits.filter(e => e.assembly).map(edit => <button key={edit.scene}
+                className="rounded px-2 py-1.5 text-left text-xs text-teal-200 hover:bg-themeBg-hover" data-open-montage={edit.scene}
+                onClick={() => {setCtxMenu(null); window.dispatchEvent(new CustomEvent('previewv-review', {detail:{mode:'saved', anchor:edit.scene}}))}}>
+                Открыть монтаж · {edit.assembly!.name}</button>)}
+              {!useCanvasStore.getState().sceneEdits.some(e => e.scene === 'project-montage') && <button data-new-montage
+                className="rounded px-2 py-1.5 text-left text-xs text-teal-200 hover:bg-themeBg-hover"
+                onClick={() => {setCtxMenu(null); window.dispatchEvent(new CustomEvent('previewv-review', {detail:{mode:'new'}}))}}>
+                Создать монтаж</button>}
+            </section>}
             <CanvasCommonMenuSection
               alwaysOnTop={alwaysOnTop}
               canvasLocked={canvasLocked}

@@ -9,7 +9,7 @@ import {
   nativeImage,
 } from 'electron'
 import { spawn } from 'child_process'
-import { createHash } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { tmpdir } from 'os'
 import ffmpegStatic from 'ffmpeg-static'
 import { join, basename, dirname, extname, normalize } from 'path'
@@ -2112,6 +2112,28 @@ app.whenReady().then(() => {
   })
 
   installSceneExport({ getFfmpegPath, getFfprobePath, getVideoFrameInfo, resolveImageSourceFromPath })
+  ipcMain.handle('review:pick-files', async event => {
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (!owner) return []
+    const result = await dialog.showOpenDialog(owner, { title: 'Добавить в монтаж', properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Видео и изображения', extensions: ['mp4','mov','m4v','webm','mkv','avi','ogv','png','jpg','jpeg','webp','gif','bmp','tif','tiff','exr','dpx'] }] })
+    return result.canceled ? [] : result.filePaths
+  })
+  ipcMain.handle('review:image-path', async (_event, data: string) => {
+    if (typeof data !== 'string' || !data.startsWith('data:image/')) throw Error('Некорректное изображение монтажа.')
+    const folder = join(app.getPath('userData'), 'montage-images')
+    const file = join(folder, createHash('sha256').update(data).digest('hex') + '.png')
+    try { await fs.access(file); return file } catch { /* Materialize embedded image for external tools. */ }
+    const image = nativeImage.createFromDataURL(data)
+    if (image.isEmpty()) throw Error('Не удалось прочитать изображение монтажа.')
+    await fs.mkdir(folder, { recursive: true })
+    const temp = file + '.' + randomUUID() + '.tmp'
+    try {
+      await fs.writeFile(temp, image.toPNG())
+      await fs.rename(temp, file)
+    } finally { await fs.rm(temp, {force:true}) }
+    return file
+  })
   ipcMain.handle('review:assemble-scene', (_event, source: string, priorities: string[]) => assembleScene(source, priorities))
   ipcMain.handle('review:comparison-sources', (_event, source: string) => comparisonSources(source))
   ipcMain.handle('media:step-version', async (_event, path: string, direction: string) => {
